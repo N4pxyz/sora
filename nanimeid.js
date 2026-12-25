@@ -1,63 +1,52 @@
-const cheerio = require("cheerio");
-
 const TMDB_API_KEY = "439c478a771f35c05022f9feabcca01c";
-const NANIME_BASE = "https://nanime.id";
+const NANIME_API = "https://nanimeid.xyz";
 
-const HEADERS = {
-  "User-Agent": "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
-  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-  "Referer": NANIME_BASE
-};
+async function httpGetJson(url) {
+  const headers = {
+    "User-Agent": "okhttp/4.12.0",
+    "Accept": "application/json"
+  };
+
+  if (typeof fetch === "function") {
+    const res = await fetch(url, { headers: headers });
+    const text = await res.text();
+    try {
+      return { ok: res.ok, status: res.status, data: JSON.parse(text) };
+    } catch (e) {
+      return { ok: false, status: res.status, data: null };
+    }
+  } else if (typeof axios !== "undefined") {
+    const res = await axios.get(url, { headers: headers, validateStatus: () => true });
+    return { ok: res.status >= 200 && res.status < 300, status: res.status, data: res.data };
+  }
+  return { ok: false, status: 0, data: null };
+}
 
 async function getAnimeTitles(tmdbId, mediaType) {
   const titles = new Set();
   try {
     const type = mediaType === "movie" ? "movie" : "tv";
-    const tmdbUrl = "https://themoviedb.org" + type + "/" + tmdbId + "?api_key=" + TMDB_API_KEY;
-    const tmdbRes = await fetch(tmdbUrl);
-    const tmdbData = await tmdbRes.json();
+    const tmdbUrl = "https://api." + "themoviedb.org/3/" + type + "/" + tmdbId + "?api_key=" + TMDB_API_KEY;
+    const tmdbRes = await httpGetJson(tmdbUrl);
+    if (!tmdbRes.data) return [];
 
-    const mainTitle = tmdbData.title || tmdbData.name;
-    const origTitle = tmdbData.original_title || tmdbData.original_name;
+    const mainTitle = tmdbRes.data.title || tmdbRes.data.name;
+    const origTitle = tmdbRes.data.original_title || tmdbRes.data.original_name;
     if (mainTitle) titles.add(mainTitle);
     if (origTitle) titles.add(origTitle);
 
     if (mainTitle) {
-      const jikanUrl = "https://jikan.moe" + encodeURIComponent(mainTitle) + "&limit=1";
-      const jikanRes = await fetch(jikanUrl);
-      const jikanData = await jikanRes.json();
-      if (jikanData.data && jikanData.data[0]) {
-        const anime = jikanData.data[0];
-        if (anime.title) titles.add(anime.title);
-        if (anime.title_english) titles.add(anime.title_english);
+      const jikanUrl = "https://api." + "jikan.moe/v4/anime?q=" + encodeURIComponent(mainTitle) + "&limit=2";
+      const jikanRes = await httpGetJson(jikanUrl);
+      if (jikanRes.data && Array.isArray(jikanRes.data.data)) {
+        for (const anime of jikanRes.data.data) {
+          if (anime.title) titles.add(anime.title);
+          if (anime.title_english) titles.add(anime.title_english);
+        }
       }
     }
-  } catch (e) {
-    console.error("[NanimeID] Metadata error:", e.message);
-  }
+  } catch (e) {}
   return Array.from(titles);
-}
-
-async function extractDirectVideo(embedUrl) {
-  try {
-    if (!embedUrl) return null;
-    if (embedUrl.startsWith("//")) embedUrl = "https:" + embedUrl;
-    if (/\.(mp4|m3u8)(\?|$)/i.test(embedUrl)) return embedUrl;
-
-    const res = await fetch(embedUrl, {
-      headers: { ...HEADERS, "Referer": NANIME_BASE }
-    });
-    const html = await res.text();
-
-    const m3u8Match = html.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
-    if (m3u8Match) return m3u8Match[1].replace(/\\/g, "");
-
-    const mp4Match = html.match(/["'](https?:\/\/[^"']+\.mp4[^"']*)["']/i);
-    if (mp4Match) return mp4Match[1].replace(/\\/g, "");
-  } catch (e) {
-    console.error("[NanimeID] Extract embed gagal:", e.message);
-  }
-  return null;
 }
 
 async function getStreams(tmdbId, mediaType, season, episode) {
@@ -69,95 +58,75 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     const titles = await getAnimeTitles(tmdbId, mediaType);
     if (titles.length === 0) return [];
 
-    let animePageUrl = null;
-    let animeTitle = "";
+    let matchedAnime = null;
 
     for (const rawTitle of titles) {
-      const query = seasonNum > 1 ? rawTitle + " Season " + seasonNum : rawTitle;
-      const searchUrl = NANIME_BASE + "/?s=" + encodeURIComponent(query);
-      const res = await fetch(searchUrl, { headers: HEADERS });
-      if (!res.ok) continue;
+      const queries = seasonNum > 1
+        ? [rawTitle + " Season " + seasonNum, rawTitle]
+        : [rawTitle];
 
-      const html = await res.text();
-      const $ = cheerio.load(html);
+      for (const q of queries) {
+        const searchUrl = NANIME_API + "/search?q=" + encodeURIComponent(q);
+        const res = await httpGetJson(searchUrl);
+        if (!res.ok || !res.data) continue;
 
-      const firstCard = $(".bsx a, .animposx a, article a, .listupd a").first();
-      const href = firstCard.attr("href");
-      if (href && href.startsWith("http")) {
-        animePageUrl = href;
-        animeTitle = firstCard.attr("title") || firstCard.text().trim() || rawTitle;
-        break;
-      }
-    }
-
-    if (!animePageUrl) return [];
-
-    const detailRes = await fetch(animePageUrl, { headers: HEADERS });
-    const detailHtml = await detailRes.text();
-    const $detail = cheerio.load(detailHtml);
-
-    let episodeUrl = null;
-    $detail(".eplister li a, .episodelist li a, .lstepsiode a").each((_, el) => {
-      if (episodeUrl) return;
-      const href = $detail(el).attr("href");
-      const text = $detail(el).text().trim();
-      const numMatch = text.match(/(?:Episode|Eps?\.?)\s*0*(\d+)/i) || text.match(/^0*(\d+)$/);
-
-      if (href && numMatch && Number(numMatch[1]) === epNum) {
-        episodeUrl = href;
-      }
-    });
-
-    if (!episodeUrl && mediaType === "movie") {
-      episodeUrl = animePageUrl;
-    }
-    if (!episodeUrl) return [];
-
-    const epRes = await fetch(episodeUrl, { headers: HEADERS });
-    const epHtml = await epRes.text();
-    const $ep = cheerio.load(epHtml);
-
-    const embedUrls = new Set();
-
-    const mainIframe = $ep("#pembed iframe, .player-embed iframe, iframe").first().attr("src");
-    if (mainIframe) embedUrls.add(mainIframe);
-
-    $ep("select.mirror option, .mirror option, .server_option li").each((_, el) => {
-      const val = $ep(el).attr("value") || $ep(el).attr("data-video") || "";
-      if (!val) return;
-      if (val.startsWith("http") || val.startsWith("//")) {
-        embedUrls.add(val);
-      } else {
-        try {
-          const decoded = Buffer.from(val, "base64").toString("utf-8");
-          const srcMatch = decoded.match(/src=["']([^"']+)["']/i);
-          if (srcMatch) embedUrls.add(srcMatch[1]);
-        } catch (_) {}
-      }
-    });
-
-    let idx = 1;
-    for (const embed of embedUrls) {
-      const directUrl = await extractDirectVideo(embed);
-      if (!directUrl) continue;
-
-      const qualityMatch = directUrl.match(/(1080p|720p|480p|360p)/i);
-      const quality = qualityMatch ? qualityMatch[1] : "720p";
-
-      streams.push({
-        name: "NanimeID (Server " + idx++ + ")",
-        title: animeTitle + " - Ep " + epNum + " [Sub Indo]",
-        url: directUrl,
-        quality: quality,
-        headers: {
-          "User-Agent": HEADERS["User-Agent"],
-          "Referer": NANIME_BASE
+        const list = res.data.data || res.data.results || res.data || [];
+        if (Array.isArray(list) && list.length > 0) {
+          matchedAnime = list[0];
+          break;
         }
+      }
+      if (matchedAnime) break;
+    }
+
+    const animeSlug = matchedAnime && (matchedAnime.slug || matchedAnime.id || matchedAnime.endpoint);
+    if (!animeSlug) return [];
+
+    const detailUrl = NANIME_API + "/anime/" + animeSlug;
+    const detailRes = await httpGetJson(detailUrl);
+    const detailData = (detailRes.data && detailRes.data.data) || detailRes.data || {};
+    const epList = detailData.episode_lists || detailData.episodes || [];
+
+    const targetEp = Array.isArray(epList)
+      ? epList.find((ep) => {
+          const num = ep.episode_number || ep.episode || ep.index || String(ep.title || "").match(/(\d+)/)?.[1];
+          return Number(num) === epNum;
+        })
+      : null;
+
+    const epSlug = targetEp && (targetEp.slug || targetEp.id || targetEp.endpoint);
+    if (!epSlug) return [];
+
+    const streamUrl = NANIME_API + "/episode/" + epSlug;
+    const streamRes = await httpGetJson(streamUrl);
+    const streamData = (streamRes.data && streamRes.data.data) || streamRes.data || {};
+
+    const directUrl = streamData.stream_url || streamData.url || streamData.video_url;
+    if (directUrl) {
+      streams.push({
+        name: "NanimeID (Direct)",
+        title: (matchedAnime.title || "Anime") + " - Ep " + epNum + " [Sub Indo]",
+        url: directUrl,
+        quality: "720p",
+        headers: { "User-Agent": "okhttp/4.12.0" }
       });
     }
-  } catch (err) {
-    console.error("[NanimeID] Error:", err.message);
-  }
+
+    const mirrorList = streamData.mirrors || streamData.servers || streamData.streams || [];
+    if (Array.isArray(mirrorList)) {
+      for (const m of mirrorList) {
+        const u = m.url || m.link || m.src;
+        if (!u) continue;
+        streams.push({
+          name: "NanimeID (" + (m.server || m.name || m.quality || "Server") + ")",
+          title: (matchedAnime.title || "Anime") + " - Ep " + epNum + " [Sub Indo]",
+          url: u,
+          quality: String(m.quality || "720p"),
+          headers: { "User-Agent": "okhttp/4.12.0" }
+        });
+      }
+    }
+  } catch (e) {}
 
   return streams;
 }
