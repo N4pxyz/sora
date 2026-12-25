@@ -106,6 +106,46 @@ function extractArray(root, keys) {
   return [];
 }
 
+// Normalisasi teks untuk pencocokan judul yang ketat
+function normalizeTitle(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Cek apakah judul hasil pencarian benar-benar cocok dengan judul target & season
+function isTitleMatch(candidateTitle, targetTitles, seasonNum) {
+  const candNorm = normalizeTitle(candidateTitle);
+  if (!candNorm) return false;
+
+  // 1. Pastikan mengandung kata inti dari salah satu variasi judul target
+  let baseMatch = false;
+  for (const t of targetTitles) {
+    const tNorm = normalizeTitle(t)
+      .replace(/\b(season|s|part|cour)\s*\d+\b/g, "")
+      .replace(/\b\d+(st|nd|rd|th)\s*season\b/g, "")
+      .trim();
+    if (!tNorm) continue;
+
+    // Ambil 2 kata pertama yang signifikan (minimal 3 huruf) atau seluruh judul pendek
+    const coreWords = tNorm.split(" ").filter((w) => w.length >= 3).slice(0, 3);
+    if (coreWords.length > 0 && coreWords.every((w) => candNorm.includes(w))) {
+      baseMatch = true;
+      break;
+    }
+  }
+  if (!baseMatch) return false;
+
+  // 2. Cek kecocokan Season
+  const seasonRegex = /\b(?:season|s)\s*0*(\d+)\b|\b(\d+)(?:st|nd|rd|th)\s*season\b/i;
+  const m = candNorm.match(seasonRegex);
+  const candSeason = m ? Number(m[1] || m[2]) : 1;
+
+  return candSeason === seasonNum;
+}
+
 async function getStreams(tmdbId, mediaType, season, episode) {
   const streams = [];
   const epNum = mediaType === "movie" ? 1 : Number(episode) || 1;
@@ -120,23 +160,35 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     let activeBase = bases[0];
 
     const searchPaths = ["data/movie/find", "3/2/explore/movie"];
-    for (const rawTitle of titles) {
-      const queries = seasonNum > 1
-        ? [rawTitle + " Season " + seasonNum, rawTitle]
-        : [rawTitle];
 
-      for (const q of queries) {
-        for (const path of searchPaths) {
-          const res = await animeinApi(bases, path, { page: "1", query: q });
-          if (!res) continue;
-          const list = extractArray(res.json, ["movie", "movies", "list", "items", "results"]);
-          if (list.length > 0) {
-            matchedMovie = list[0];
-            activeBase = res.base;
-            break;
-          }
+    // Buat daftar query: coba dengan season dulu jika S2+, lalu judul dasar
+    const querySet = new Set();
+    for (const rawTitle of titles) {
+      const cleanBase = rawTitle.split(":")[0].trim();
+      if (seasonNum > 1) {
+        querySet.add(rawTitle + " Season " + seasonNum);
+        if (cleanBase !== rawTitle) querySet.add(cleanBase + " Season " + seasonNum);
+      }
+      querySet.add(rawTitle);
+      if (cleanBase !== rawTitle && cleanBase.length >= 4) querySet.add(cleanBase);
+    }
+
+    for (const q of querySet) {
+      for (const path of searchPaths) {
+        const res = await animeinApi(bases, path, { page: "1", query: q });
+        if (!res) continue;
+        const list = extractArray(res.json, ["movie", "movies", "list", "items", "results"]);
+        if (list.length === 0) continue;
+
+        // Cari item yang benar-benar cocok judul & season-nya
+        const exact = list.find((item) =>
+          isTitleMatch(item.title || item.movie_title, titles, seasonNum)
+        );
+        if (exact) {
+          matchedMovie = exact;
+          activeBase = res.base;
+          break;
         }
-        if (matchedMovie) break;
       }
       if (matchedMovie) break;
     }
@@ -144,6 +196,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     const movieId = matchedMovie && (matchedMovie.id || matchedMovie.id_movie);
     if (!movieId) return [];
 
+    // Ambil daftar episode
     const epRes = await animeinApi([activeBase, ...bases], "3/2/movie/episode/" + movieId, {});
     const episodes = extractArray(epRes && epRes.json, ["episode", "episodes", "list"]);
 
@@ -154,6 +207,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
     if (!targetEp || !targetEp.id) return [];
 
+    // Ambil link stream
     const streamRes = await animeinApi([activeBase, ...bases], "3/2/episode/streamnew/" + targetEp.id, {});
     const servers = streamRes?.json?.data?.server || [];
 
@@ -169,10 +223,11 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
       const serverName = srv.name || "Animein";
       const quality = srv.quality || "720p";
+      const animeTitle = matchedMovie.title || matchedMovie.movie_title || "Anime";
 
       streams.push({
         name: "AnimeIn (" + serverName + ")",
-        title: (matchedMovie.title || "Anime") + " - Ep " + epNum + " [Sub Indo]",
+        title: animeTitle + " - Ep " + epNum + " [Sub Indo]",
         url: link,
         quality: String(quality),
         headers: {
