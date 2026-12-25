@@ -1,16 +1,18 @@
 {
   "name": "Animein Pack",
   "version": "1.0.0",
-  "description": "Streaming Anime Sub Indo dari Animein",
-  "providers": [
+  "scrapers": [
     {
-      "id": "animein",
+      "id": "nuvio-animein",
       "name": "Animein (Sub Indo)",
       "description": "Streaming anime sub Indo dari Animein",
       "version": "1.0.0",
-      "filename": "animein.js",
+      "author": "N4pxyz",
       "supportedTypes": ["movie", "tv"],
-      "enabled": true
+      "filename": "animein.js",
+      "enabled": true,
+      "formats": ["mp4", "m3u8"],
+      "contentLanguage": ["id"]
     }
   ]
 }
