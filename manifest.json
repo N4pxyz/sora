@@ -8,7 +8,7 @@
       "name": "Animein (Sub Indo)",
       "description": "Streaming anime sub Indo dari Animein",
       "version": "1.0.0",
-      "filename": "providers/animein.js",
+      "filename": "animein.js",
       "supportedTypes": ["movie", "tv"],
       "enabled": true
     }
