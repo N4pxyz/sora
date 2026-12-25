@@ -1,32 +1,16 @@
 {
-  "name": "AnimeIndo Pack",
+  "name": "Animein Pack",
   "version": "1.0.0",
-  "scrapers": [
+  "description": "Streaming Anime Sub Indo dari Animein",
+  "providers": [
     {
       "id": "animein",
-      "name": "AnimeIn (Sub Indo)",
-      "description": "Streaming anime sub Indo dari AnimeIn",
+      "name": "Animein (Sub Indo)",
+      "description": "Streaming anime sub Indo dari Animein",
       "version": "1.0.0",
-      "author": "N4pxyz",
+      "filename": "providers/animein.js",
       "supportedTypes": ["movie", "tv"],
-      "filename": "animein.js",
-      "enabled": true,
-      "contentLanguage": ["id"],
-      "formats": ["mp4", "m3u8"],
-      "supportsExternalPlayer": true
-    },
-    {
-      "id": "nanimeid",
-      "name": "NanimeID (Sub Indo)",
-      "description": "Streaming anime sub Indo dari NanimeID",
-      "version": "1.0.0",
-      "author": "N4pxyz",
-      "supportedTypes": ["movie", "tv"],
-      "filename": "nanimeid.js",
-      "enabled": true,
-      "contentLanguage": ["id"],
-      "formats": ["mp4", "m3u8"],
-      "supportsExternalPlayer": true
+      "enabled": true
     }
   ]
 }
