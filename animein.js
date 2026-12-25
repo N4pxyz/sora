@@ -2,34 +2,57 @@ const TMDB_API_KEY = "439c478a771f35c05022f9feabcca01c";
 const ANIMEIN_HOST = "https://animeinweb.com";
 const ANIMEIN_PATH = "/api/proxy/3/2";
 
+// Helper HTTP universal (mendukung fetch maupun axios di sandbox Nuvio)
+async function httpGetJson(url, customHeaders) {
+  const headers = Object.assign({
+    "User-Agent": "okhttp/4.12.0",
+    "Accept": "application/json"
+  }, customHeaders || {});
+
+  if (typeof fetch === "function") {
+    const res = await fetch(url, { headers: headers });
+    const text = await res.text();
+    try {
+      return { ok: res.ok, status: res.status, data: JSON.parse(text), raw: text };
+    } catch (e) {
+      return { ok: false, status: res.status, data: null, raw: text.slice(0, 120) };
+    }
+  } else if (typeof axios !== "undefined") {
+    const res = await axios.get(url, { headers: headers });
+    return { ok: true, status: res.status, data: res.data, raw: "" };
+  }
+  throw new Error("Tidak ada fungsi fetch atau axios di sandbox Nuvio");
+}
+
 async function getAnimeTitles(tmdbId, mediaType) {
   const titles = new Set();
   try {
     const type = mediaType === "movie" ? "movie" : "tv";
-    const tmdbHost = "https://api." + "themoviedb.org";
-    const tmdbUrl = tmdbHost + "/3/" + type + "/" + tmdbId + "?api_key=" + TMDB_API_KEY;
-    const tmdbRes = await fetch(tmdbUrl);
-    const tmdbData = await tmdbRes.json();
+    const tmdbUrl = "https://api." + "themoviedb.org/3/" + type + "/" + tmdbId + "?api_key=" + TMDB_API_KEY;
+    const tmdbRes = await httpGetJson(tmdbUrl);
 
+    if (!tmdbRes.data) {
+      return ["ERR_TMDB_HTTP_" + tmdbRes.status + ": " + tmdbRes.raw];
+    }
+
+    const tmdbData = tmdbRes.data;
     const mainTitle = tmdbData.title || tmdbData.name;
     const origTitle = tmdbData.original_title || tmdbData.original_name;
     if (mainTitle) titles.add(mainTitle);
     if (origTitle) titles.add(origTitle);
 
     if (mainTitle) {
-      const jikanHost = "https://api." + "jikan.moe";
-      const jikanUrl = jikanHost + "/v4/anime?q=" + encodeURIComponent(mainTitle) + "&limit=2";
-      const jikanRes = await fetch(jikanUrl);
-      const jikanData = await jikanRes.json();
-      if (Array.isArray(jikanData.data)) {
-        for (const anime of jikanData.data) {
+      const jikanUrl = "https://api." + "jikan.moe/v4/anime?q=" + encodeURIComponent(mainTitle) + "&limit=2";
+      const jikanRes = await httpGetJson(jikanUrl);
+      if (jikanRes.data && Array.isArray(jikanRes.data.data)) {
+        for (const anime of jikanRes.data.data) {
           if (anime.title) titles.add(anime.title);
           if (anime.title_english) titles.add(anime.title_english);
         }
       }
     }
   } catch (e) {
-    return ["ERR_META: " + e.message];
+    return ["ERR_META: " + String(e && e.message ? e.message : e)];
   }
   return Array.from(titles);
 }
@@ -42,10 +65,10 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
   try {
     const titles = await getAnimeTitles(tmdbId, mediaType);
-    if (titles.length === 0 || titles[0].startsWith("ERR_META")) {
+    if (titles.length === 0 || titles[0].startsWith("ERR_")) {
       streams.push({
         name: "AnimeIn [DEBUG]",
-        title: "Gagal ambil judul TMDB: " + (titles[0] || "Kosong"),
+        title: titles[0] || "Judul kosong (tmdbId=" + tmdbId + ")",
         url: "https://example.com",
         quality: "INFO"
       });
@@ -62,18 +85,11 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
       for (const q of queries) {
         const searchUrl = baseApi + "/movie/search?keyword=" + encodeURIComponent(q) + "&page=0";
-        const res = await fetch(searchUrl, {
-          headers: {
-            "User-Agent": "okhttp/4.12.0",
-            "Accept": "application/json"
-          }
-        });
-
+        const res = await httpGetJson(searchUrl);
         lastStatus = "HTTP " + res.status + " (" + q + ")";
-        if (!res.ok) continue;
 
-        const json = await res.json();
-        const results = json?.data?.movie || json?.data || [];
+        if (!res.ok || !res.data) continue;
+        const results = (res.data.data && res.data.data.movie) || res.data.data || [];
 
         if (Array.isArray(results) && results.length > 0) {
           matchedMovie = results[0];
@@ -86,7 +102,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     if (!matchedMovie || !matchedMovie.id) {
       streams.push({
         name: "AnimeIn [DEBUG]",
-        title: "Tidak ketemu di AnimeIn | " + lastStatus,
+        title: "Tidak ketemu | " + lastStatus,
         url: "https://example.com",
         quality: "INFO"
       });
@@ -94,20 +110,17 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     }
 
     const epListUrl = baseApi + "/episode/list?id_movie=" + matchedMovie.id + "&page=0";
-    const epRes = await fetch(epListUrl, {
-      headers: { "User-Agent": "okhttp/4.12.0" }
-    });
-    const epJson = await epRes.json();
-    const episodes = epJson?.data?.episode || epJson?.data || [];
+    const epRes = await httpGetJson(epListUrl);
+    const episodes = (epRes.data && epRes.data.data && epRes.data.data.episode) || (epRes.data && epRes.data.data) || [];
 
-    const targetEp = episodes.find(
-      (ep) => Number(ep.index) === epNum || Number(ep.episode) === epNum
-    );
+    const targetEp = Array.isArray(episodes)
+      ? episodes.find((ep) => Number(ep.index) === epNum || Number(ep.episode) === epNum)
+      : null;
 
     if (!targetEp || !targetEp.id) {
       streams.push({
         name: "AnimeIn [DEBUG]",
-        title: "Anime ketemu (" + matchedMovie.title + "), tapi Ep " + epNum + " tidak ada",
+        title: "Ketemu (" + matchedMovie.title + "), Ep " + epNum + " kosong",
         url: "https://example.com",
         quality: "INFO"
       });
@@ -115,11 +128,8 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     }
 
     const streamApiUrl = baseApi + "/episode/stream?id_episode=" + targetEp.id;
-    const streamRes = await fetch(streamApiUrl, {
-      headers: { "User-Agent": "okhttp/4.12.0" }
-    });
-    const streamJson = await streamRes.json();
-    const serverList = streamJson?.data?.server || streamJson?.data || [];
+    const streamRes = await httpGetJson(streamApiUrl);
+    const serverList = (streamRes.data && streamRes.data.data && streamRes.data.data.server) || (streamRes.data && streamRes.data.data) || [];
 
     for (const srv of serverList) {
       const videoUrl = srv.link || srv.url || srv.file;
@@ -140,7 +150,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     if (streams.length === 0) {
       streams.push({
         name: "AnimeIn [DEBUG]",
-        title: "Ep " + epNum + " ada, tapi daftar server kosong",
+        title: "Ep " + epNum + " ada, server kosong",
         url: "https://example.com",
         quality: "INFO"
       });
@@ -148,7 +158,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
   } catch (err) {
     streams.push({
       name: "AnimeIn [ERROR]",
-      title: "Crash: " + err.message,
+      title: "Crash: " + String(err && err.message ? err.message : err),
       url: "https://example.com",
       quality: "ERR"
     });
