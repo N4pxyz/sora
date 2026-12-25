@@ -1,15 +1,16 @@
 {
   "name": "Animein Pack",
   "version": "1.0.0",
-  "description": "Streaming Anime Sub Indo dari Animein",
-  "providers": [
+  "description": "Anime streaming Sub Indo dari Animein",
+  "scrapers": [
     {
       "id": "animein",
       "name": "Animein (Sub Indo)",
-      "description": "Streaming anime sub Indo dari Animein",
+      "description": "Anime streaming dari Animein",
       "version": "1.0.0",
-      "filename": "animein.js",
+      "author": "N4pxyz",
       "supportedTypes": ["movie", "tv"],
+      "filename": "providers/animein.js",
       "enabled": true,
       "formats": ["mp4", "m3u8"],
       "contentLanguage": ["id"],
