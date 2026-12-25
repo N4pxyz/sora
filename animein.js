@@ -17,7 +17,7 @@ const PLAYBACK_HEADERS = {
 let resolvedApiBase = null;
 
 function authParams() {
-  return `id_user=0&key_client=guest&apk_ver=${APK_VER}`;
+  return "id_user=0&key_client=guest&apk_ver=" + APK_VER;
 }
 
 function fixUrl(u, base) {
@@ -31,7 +31,7 @@ function fixUrl(u, base) {
   }
   const cleanBase = base.replace(/\/+$/, "");
   const cleanPath = s.replace(/^\/+/, "");
-  return `${cleanBase}/${cleanPath}`;
+  return cleanBase + "/" + cleanPath;
 }
 
 async function fetchJson(url, headers = API_HEADERS) {
@@ -50,12 +50,12 @@ async function getApiBase() {
   if (resolvedApiBase) return resolvedApiBase;
   const hosts = [DEFAULT_API_BASE, ALT_API_BASE, GATE_URL];
   for (const host of hosts) {
-    const json = await fetchJson(`${host}/data/setup/data?${authParams()}`);
-    const val = json?.data?.domain_api?.value;
+    const json = await fetchJson(host + "/data/setup/data?" + authParams());
+    const val = json && json.data && json.data.domain_api && json.data.domain_api.value;
     if (val && typeof val === "string" && val.toLowerCase() !== "null") {
       resolvedApiBase = val.startsWith("http")
         ? val.replace(/\/+$/, "")
-        : `https://${val.replace(/\/+$/, "")}`;
+        : "https://" + val.replace(/\/+$/, "");
       return resolvedApiBase;
     }
   }
@@ -66,16 +66,16 @@ async function getApiBase() {
 async function apiGet(path, params = {}) {
   const base = await getApiBase();
   const extra = Object.entries(params)
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v))
     .join("&");
-  const queryStr = extra ? `${authParams()}&${extra}` : authParams();
+  const queryStr = extra ? authParams() + "&" + extra : authParams();
   const cleanPath = path.replace(/^\/+/, "");
 
   const candidates = [base, DEFAULT_API_BASE, ALT_API_BASE].filter(
     (v, i, a) => a.indexOf(v) === i
   );
   for (const host of candidates) {
-    const json = await fetchJson(`${host}/${cleanPath}?${queryStr}`);
+    const json = await fetchJson(host + "/" + cleanPath + "?" + queryStr);
     if (json && !json.error) {
       resolvedApiBase = host;
       return json;
@@ -94,7 +94,7 @@ function normalizeTitle(str) {
 
 async function getTmdbInfo(tmdbId, mediaType) {
   const type = mediaType === "movie" ? "movie" : "tv";
-  const url = `https://themoviedb.org{type}/${tmdbId}?api_key=${TMDB_API_KEY}&append_to_response=alternative_titles`;
+  const url = "https://themoviedb.org" + type + "/" + tmdbId + "?api_key=" + TMDB_API_KEY + "&append_to_response=alternative_titles";
   const data = await fetchJson(url, {});
   if (!data) return { titles: [], year: null };
 
@@ -104,7 +104,7 @@ async function getTmdbInfo(tmdbId, mediaType) {
   if (data.original_title) titles.add(data.original_title);
   if (data.original_name) titles.add(data.original_name);
 
-  const altList = data.alternative_titles?.titles || data.alternative_titles?.results || [];
+  const altList = (data.alternative_titles && (data.alternative_titles.titles || data.alternative_titles.results)) || [];
   for (const item of altList) {
     if (item.title) titles.add(item.title);
   }
@@ -136,8 +136,8 @@ async function searchAnimein(titles, season, mediaType) {
     if (t) {
       queries.push(t);
       if (mediaType === "tv" && season && season > 1) {
-        queries.push(`${t} Season ${season}`);
-        queries.push(`${t} ${season}`);
+        queries.push(t + " Season " + season);
+        queries.push(t + " " + season);
       }
     }
   }
@@ -169,9 +169,9 @@ async function searchAnimein(titles, season, mediaType) {
       if (mediaType === "tv" && season && season > 1) {
         const lowerTitle = itemTitle.toLowerCase();
         if (
-          lowerTitle.includes(`season ${season}`) ||
-          lowerTitle.includes(`s${season}`) ||
-          lowerTitle.endsWith(` ${season}`)
+          lowerTitle.includes("season " + season) ||
+          lowerTitle.includes("s" + season) ||
+          lowerTitle.endsWith(" " + season)
         ) {
           score += 8;
         }
@@ -197,7 +197,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     const movieId = await searchAnimein(titles, season, mediaType);
     if (!movieId) return [];
 
-    const epRes = await apiGet(`3/2/movie/episode/${movieId}`);
+    const epRes = await apiGet("3/2/movie/episode/" + movieId);
     const episodes = extractArray(epRes, ["episode", "episodes", "list"]);
     if (!episodes.length) return [];
 
@@ -212,8 +212,8 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     }
     if (!targetEp || !targetEp.id) return [];
 
-    const streamRes = await apiGet(`3/2/episode/streamnew/${targetEp.id}`);
-    const servers = streamRes?.data?.server;
+    const streamRes = await apiGet("3/2/episode/streamnew/" + targetEp.id);
+    const servers = streamRes && streamRes.data && streamRes.data.server;
     if (!Array.isArray(servers) || !servers.length) return [];
 
     const base = await getApiBase();
@@ -240,12 +240,12 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       if (isDirect) {
         streams.push({
           name: "Animein",
-          title: `${serverName} - ${qualityLabel} (Sub Indo)`,
+          title: serverName + " - " + qualityLabel + " (Sub Indo)",
           url: link,
           quality: qualityLabel,
           headers: {
             ...PLAYBACK_HEADERS,
-            "Referer": `${base}/`
+            "Referer": base + "/"
           }
         });
       }
