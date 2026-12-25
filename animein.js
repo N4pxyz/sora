@@ -264,9 +264,17 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
       const serverName = server.name || "Animein";
       const quality = parseQuality(server.quality);
+      const seasonNumber = Number(season);
+      const episodeNumber = Number(episode);
+      const episodeLabel = mediaType === "tv" && Number.isFinite(episodeNumber) && episodeNumber > 0
+        ? " S" + String(Number.isFinite(seasonNumber) && seasonNumber > 0 ? seasonNumber : 1).padStart(2, "0") +
+          "•E" + String(episodeNumber).padStart(2, "0")
+        : "";
+
       output.push({
-        name: "Animein",
-        title: serverName + " • " + quality + " • Sub Indo",
+        // Nuvio displays name as the prominent first line and title as the subtitle.
+        name: quality,
+        title: meta.title + episodeLabel,
         url: link,
         quality: quality,
         headers: Object.assign({}, PLAYBACK_HEADERS, {
