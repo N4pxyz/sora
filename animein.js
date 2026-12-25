@@ -1,9 +1,9 @@
 const TMDB_API_KEY = "439c478a771f35c05022f9feabcca01c";
 const API_BASES = [
-  "https://animein.net",
-  "https://animein.net"
+  "https://xyz-api." + "animein.net",
+  "https://api." + "animein.net"
 ];
-const GATE_URL = "https://nextanimelist.com";
+const GATE_URL = "https://gate." + "nextanimelist.com";
 const APK_VER = "5.2.2";
 const AUTH_PARAMS = "id_user=0&key_client=guest&apk_ver=" + APK_VER;
 
@@ -31,7 +31,6 @@ async function httpGetJson(url, headers) {
   return null;
 }
 
-// Cari domain API aktif persis seperti resolveBase() di Animein.kt
 async function getActiveBases() {
   const bases = [...API_BASES];
   const checkHosts = [API_BASES[0], API_BASES[1], GATE_URL];
@@ -120,7 +119,6 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     let matchedMovie = null;
     let activeBase = bases[0];
 
-    // 1. Cari anime menggunakan path asli: data/movie/find & 3/2/explore/movie
     const searchPaths = ["data/movie/find", "3/2/explore/movie"];
     for (const rawTitle of titles) {
       const queries = seasonNum > 1
@@ -146,7 +144,6 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     const movieId = matchedMovie && (matchedMovie.id || matchedMovie.id_movie);
     if (!movieId) return [];
 
-    // 2. Ambil daftar episode menggunakan path asli: 3/2/movie/episode/{id}
     const epRes = await animeinApi([activeBase, ...bases], "3/2/movie/episode/" + movieId, {});
     const episodes = extractArray(epRes && epRes.json, ["episode", "episodes", "list"]);
 
@@ -157,7 +154,6 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
     if (!targetEp || !targetEp.id) return [];
 
-    // 3. Ambil stream link menggunakan path asli: 3/2/episode/streamnew/{episodeId}
     const streamRes = await animeinApi([activeBase, ...bases], "3/2/episode/streamnew/" + targetEp.id, {});
     const servers = streamRes?.json?.data?.server || [];
 
