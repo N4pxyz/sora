@@ -1,11 +1,11 @@
 {
-  "name": "Animein Pack",
+  "name": "Animein",
   "version": "1.0.0",
   "description": "Anime streaming Sub Indo dari Animein",
   "scrapers": [
     {
       "id": "animein",
-      "name": "Animein (Sub Indo)",
+      "name": "Animein",
       "description": "Anime streaming dari Animein",
       "version": "1.0.0",
       "author": "N4pxyz",
