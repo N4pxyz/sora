@@ -10,7 +10,7 @@
       "version": "1.0.0",
       "author": "N4pxyz",
       "supportedTypes": ["movie", "tv"],
-      "filename": "providers/animein.js",
+      "filename": "animein.js"
       "enabled": true,
       "formats": ["mp4", "m3u8"],
       "contentLanguage": ["id"],
