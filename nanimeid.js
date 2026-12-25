@@ -1,7 +1,6 @@
 const cheerio = require("cheerio");
 
 const TMDB_API_KEY = "439c478a771f35c05022f9feabcca01c";
-// Sesuaikan domain aktif NanimeID jika suatu saat berpindah domain
 const NANIME_BASE = "https://nanime.id";
 
 const HEADERS = {
@@ -14,9 +13,8 @@ async function getAnimeTitles(tmdbId, mediaType) {
   const titles = new Set();
   try {
     const type = mediaType === "movie" ? "movie" : "tv";
-    const tmdbRes = await fetch(
-      `https://themoviedb.org{type}/${tmdbId}?api_key=${TMDB_API_KEY}`
-    );
+    const tmdbUrl = "https://themoviedb.org" + type + "/" + tmdbId + "?api_key=" + TMDB_API_KEY;
+    const tmdbRes = await fetch(tmdbUrl);
     const tmdbData = await tmdbRes.json();
 
     const mainTitle = tmdbData.title || tmdbData.name;
@@ -25,9 +23,8 @@ async function getAnimeTitles(tmdbId, mediaType) {
     if (origTitle) titles.add(origTitle);
 
     if (mainTitle) {
-      const jikanRes = await fetch(
-        `https://jikan.moe{encodeURIComponent(mainTitle)}&limit=1`
-      );
+      const jikanUrl = "https://jikan.moe" + encodeURIComponent(mainTitle) + "&limit=1";
+      const jikanRes = await fetch(jikanUrl);
       const jikanData = await jikanRes.json();
       if (jikanData.data && jikanData.data[0]) {
         const anime = jikanData.data[0];
@@ -41,7 +38,6 @@ async function getAnimeTitles(tmdbId, mediaType) {
   return Array.from(titles);
 }
 
-// Ekstrak link video langsung (.mp4 / .m3u8) dari halaman embed/player
 async function extractDirectVideo(embedUrl) {
   try {
     if (!embedUrl) return null;
@@ -53,7 +49,6 @@ async function extractDirectVideo(embedUrl) {
     });
     const html = await res.text();
 
-    // Cari pola sumber video umum pada player HTML5 / JWPlayer / Plyr
     const m3u8Match = html.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
     if (m3u8Match) return m3u8Match[1].replace(/\\/g, "");
 
@@ -77,10 +72,9 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     let animePageUrl = null;
     let animeTitle = "";
 
-    // 1. Cari halaman judul anime di NanimeID
     for (const rawTitle of titles) {
-      const query = seasonNum > 1 ? `${rawTitle} Season ${seasonNum}` : rawTitle;
-      const searchUrl = `${NANIME_BASE}/?s=${encodeURIComponent(query)}`;
+      const query = seasonNum > 1 ? rawTitle + " Season " + seasonNum : rawTitle;
+      const searchUrl = NANIME_BASE + "/?s=" + encodeURIComponent(query);
       const res = await fetch(searchUrl, { headers: HEADERS });
       if (!res.ok) continue;
 
@@ -98,7 +92,6 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
     if (!animePageUrl) return [];
 
-    // 2. Ambil daftar episode dari halaman detail anime
     const detailRes = await fetch(animePageUrl, { headers: HEADERS });
     const detailHtml = await detailRes.text();
     const $detail = cheerio.load(detailHtml);
@@ -115,24 +108,20 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       }
     });
 
-    // Jika format langsung halaman nonton atau movie
     if (!episodeUrl && mediaType === "movie") {
       episodeUrl = animePageUrl;
     }
     if (!episodeUrl) return [];
 
-    // 3. Ambil iframe / pilihan server dari halaman episode
     const epRes = await fetch(episodeUrl, { headers: HEADERS });
     const epHtml = await epRes.text();
     const $ep = cheerio.load(epHtml);
 
     const embedUrls = new Set();
 
-    // Iframe default yang sedang aktif
     const mainIframe = $ep("#pembed iframe, .player-embed iframe, iframe").first().attr("src");
     if (mainIframe) embedUrls.add(mainIframe);
 
-    // Opsi server lain dalam dropdown / tab (format base64 di atribut value atau data-video)
     $ep("select.mirror option, .mirror option, .server_option li").each((_, el) => {
       const val = $ep(el).attr("value") || $ep(el).attr("data-video") || "";
       if (!val) return;
@@ -147,7 +136,6 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       }
     });
 
-    // 4. Ubah setiap embed menjadi direct video stream agar bisa diputar libmpv di Nuvio
     let idx = 1;
     for (const embed of embedUrls) {
       const directUrl = await extractDirectVideo(embed);
@@ -157,8 +145,8 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       const quality = qualityMatch ? qualityMatch[1] : "720p";
 
       streams.push({
-        name: `NanimeID (Server ${idx++})`,
-        title: `${animeTitle} - Ep ${epNum} [Sub Indo]`,
+        name: "NanimeID (Server " + idx++ + ")",
+        title: animeTitle + " - Ep " + epNum + " [Sub Indo]",
         url: directUrl,
         quality: quality,
         headers: {
