@@ -1,7 +1,8 @@
+
 {
-  "name": "Animein",
-  "version": "1.0.0",
-  "description": "Anime streaming Sub Indo dari Animein",
+  "name": "Sora",
+  "version": "1.1.0",
+  "description": "Anime streaming Sub Indo dari Animein dan NanimeID",
   "scrapers": [
     {
       "id": "animein",
@@ -13,6 +14,19 @@
       "filename": "animein.js",
       "enabled": true,
       "formats": ["mp4", "m3u8"],
+      "contentLanguage": ["id"],
+      "supportsExternalPlayer": true
+    },
+    {
+      "id": "nanimeid",
+      "name": "NanimeID",
+      "description": "Anime streaming Sub Indo dari NanimeID",
+      "version": "1.0.0",
+      "author": "N4pxyz",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "nanimeid.js",
+      "enabled": true,
+      "formats": ["mp4"],
       "contentLanguage": ["id"],
       "supportsExternalPlayer": true
     }
