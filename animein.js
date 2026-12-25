@@ -6,7 +6,8 @@ async function getAnimeTitles(tmdbId, mediaType) {
   const titles = new Set();
   try {
     const type = mediaType === "movie" ? "movie" : "tv";
-    const tmdbUrl = "https://themoviedb.org" + type + "/" + tmdbId + "?api_key=" + TMDB_API_KEY;
+    const tmdbHost = "https://api." + "themoviedb.org";
+    const tmdbUrl = tmdbHost + "/3/" + type + "/" + tmdbId + "?api_key=" + TMDB_API_KEY;
     const tmdbRes = await fetch(tmdbUrl);
     const tmdbData = await tmdbRes.json();
 
@@ -16,21 +17,19 @@ async function getAnimeTitles(tmdbId, mediaType) {
     if (origTitle) titles.add(origTitle);
 
     if (mainTitle) {
-      const jikanUrl = "https://jikan.moe" + encodeURIComponent(mainTitle) + "&limit=2";
+      const jikanHost = "https://api." + "jikan.moe";
+      const jikanUrl = jikanHost + "/v4/anime?q=" + encodeURIComponent(mainTitle) + "&limit=2";
       const jikanRes = await fetch(jikanUrl);
       const jikanData = await jikanRes.json();
       if (Array.isArray(jikanData.data)) {
         for (const anime of jikanData.data) {
           if (anime.title) titles.add(anime.title);
           if (anime.title_english) titles.add(anime.title_english);
-          if (Array.isArray(anime.title_synonyms)) {
-            anime.title_synonyms.forEach((s) => titles.add(s));
-          }
         }
       }
     }
   } catch (e) {
-    console.error("[AnimeIn] Metadata error:", e.message);
+    return ["ERR_META: " + e.message];
   }
   return Array.from(titles);
 }
@@ -43,13 +42,22 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
   try {
     const titles = await getAnimeTitles(tmdbId, mediaType);
-    if (titles.length === 0) return [];
+    if (titles.length === 0 || titles[0].startsWith("ERR_META")) {
+      streams.push({
+        name: "AnimeIn [DEBUG]",
+        title: "Gagal ambil judul TMDB: " + (titles[0] || "Kosong"),
+        url: "https://example.com",
+        quality: "INFO"
+      });
+      return streams;
+    }
 
     let matchedMovie = null;
+    let lastStatus = "Belum cek";
 
     for (const rawTitle of titles) {
       const queries = seasonNum > 1
-        ? [rawTitle + " Season " + seasonNum, rawTitle + " " + seasonNum, rawTitle]
+        ? [rawTitle + " Season " + seasonNum, rawTitle]
         : [rawTitle];
 
       for (const q of queries) {
@@ -61,7 +69,9 @@ async function getStreams(tmdbId, mediaType, season, episode) {
           }
         });
 
+        lastStatus = "HTTP " + res.status + " (" + q + ")";
         if (!res.ok) continue;
+
         const json = await res.json();
         const results = json?.data?.movie || json?.data || [];
 
@@ -73,26 +83,36 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       if (matchedMovie) break;
     }
 
-    if (!matchedMovie || !matchedMovie.id) return [];
-
-    let targetEp = null;
-    for (let page = 0; page <= 2; page++) {
-      const epListUrl = baseApi + "/episode/list?id_movie=" + matchedMovie.id + "&page=" + page;
-      const epRes = await fetch(epListUrl, {
-        headers: { "User-Agent": "okhttp/4.12.0" }
+    if (!matchedMovie || !matchedMovie.id) {
+      streams.push({
+        name: "AnimeIn [DEBUG]",
+        title: "Tidak ketemu di AnimeIn | " + lastStatus,
+        url: "https://example.com",
+        quality: "INFO"
       });
-      if (!epRes.ok) break;
-      const epJson = await epRes.json();
-      const episodes = epJson?.data?.episode || epJson?.data || [];
-      if (!Array.isArray(episodes) || episodes.length === 0) break;
-
-      targetEp = episodes.find(
-        (ep) => Number(ep.index) === epNum || Number(ep.episode) === epNum
-      );
-      if (targetEp) break;
+      return streams;
     }
 
-    if (!targetEp || !targetEp.id) return [];
+    const epListUrl = baseApi + "/episode/list?id_movie=" + matchedMovie.id + "&page=0";
+    const epRes = await fetch(epListUrl, {
+      headers: { "User-Agent": "okhttp/4.12.0" }
+    });
+    const epJson = await epRes.json();
+    const episodes = epJson?.data?.episode || epJson?.data || [];
+
+    const targetEp = episodes.find(
+      (ep) => Number(ep.index) === epNum || Number(ep.episode) === epNum
+    );
+
+    if (!targetEp || !targetEp.id) {
+      streams.push({
+        name: "AnimeIn [DEBUG]",
+        title: "Anime ketemu (" + matchedMovie.title + "), tapi Ep " + epNum + " tidak ada",
+        url: "https://example.com",
+        quality: "INFO"
+      });
+      return streams;
+    }
 
     const streamApiUrl = baseApi + "/episode/stream?id_episode=" + targetEp.id;
     const streamRes = await fetch(streamApiUrl, {
@@ -105,22 +125,33 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       const videoUrl = srv.link || srv.url || srv.file;
       if (!videoUrl) continue;
 
-      const quality = srv.quality || srv.resolusi || "720p";
-      const serverName = srv.server || srv.name || "AnimeIn";
-
       streams.push({
-        name: "AnimeIn (" + serverName + ")",
+        name: "AnimeIn (" + (srv.server || srv.name || "Server") + ")",
         title: (matchedMovie.title || "Anime") + " - Ep " + epNum + " [Sub Indo]",
         url: videoUrl,
-        quality: String(quality),
+        quality: String(srv.quality || srv.resolusi || "720p"),
         headers: {
           "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36",
           "Referer": ANIMEIN_HOST + "/"
         }
       });
     }
+
+    if (streams.length === 0) {
+      streams.push({
+        name: "AnimeIn [DEBUG]",
+        title: "Ep " + epNum + " ada, tapi daftar server kosong",
+        url: "https://example.com",
+        quality: "INFO"
+      });
+    }
   } catch (err) {
-    console.error("[AnimeIn] Error:", err.message);
+    streams.push({
+      name: "AnimeIn [ERROR]",
+      title: "Crash: " + err.message,
+      url: "https://example.com",
+      quality: "ERR"
+    });
   }
 
   return streams;
