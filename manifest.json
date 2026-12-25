@@ -1,0 +1,20 @@
+{
+  "name": "AnimeIndo Pack (AnimeIn & NanimeID)",
+  "version": "1.0.0",
+  "providers": [
+    {
+      "id": "animein",
+      "name": "AnimeIn (Sub Indo)",
+      "filename": "animein.js",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true
+    },
+    {
+      "id": "nanimeid",
+      "name": "NanimeID (Sub Indo)",
+      "filename": "nanimeid.js",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true
+    }
+  ]
+}
