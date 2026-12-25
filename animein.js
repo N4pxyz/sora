@@ -22,7 +22,7 @@ function authParams() {
 
 function fixUrl(u, base) {
   if (!u || typeof u !== "string") return null;
-  let s = u.trim();
+  const s = u.trim();
   if (!s || s.toLowerCase() === "null") return null;
   if (s.startsWith("//")) return "https:" + s;
   if (s.includes("://")) {
@@ -53,7 +53,9 @@ async function getApiBase() {
     const json = await fetchJson(`${host}/data/setup/data?${authParams()}`);
     const val = json?.data?.domain_api?.value;
     if (val && typeof val === "string" && val.toLowerCase() !== "null") {
-      resolvedApiBase = val.startsWith("http") ? val.replace(/\/+$/, "") : `https://${val.replace(/\/+$/, "")}`;
+      resolvedApiBase = val.startsWith("http")
+        ? val.replace(/\/+$/, "")
+        : `https://${val.replace(/\/+$/, "")}`;
       return resolvedApiBase;
     }
   }
@@ -69,7 +71,9 @@ async function apiGet(path, params = {}) {
   const queryStr = extra ? `${authParams()}&${extra}` : authParams();
   const cleanPath = path.replace(/^\/+/, "");
 
-  const candidates = [base, DEFAULT_API_BASE, ALT_API_BASE].filter((v, i, a) => a.indexOf(v) === i);
+  const candidates = [base, DEFAULT_API_BASE, ALT_API_BASE].filter(
+    (v, i, a) => a.indexOf(v) === i
+  );
   for (const host of candidates) {
     const json = await fetchJson(`${host}/${cleanPath}?${queryStr}`);
     if (json && !json.error) {
@@ -164,7 +168,11 @@ async function searchAnimein(titles, season, mediaType) {
 
       if (mediaType === "tv" && season && season > 1) {
         const lowerTitle = itemTitle.toLowerCase();
-        if (lowerTitle.includes(`season ${season}`) || lowerTitle.includes(`s${season}`) || lowerTitle.endsWith(` ${season}`)) {
+        if (
+          lowerTitle.includes(`season ${season}`) ||
+          lowerTitle.includes(`s${season}`) ||
+          lowerTitle.endsWith(` ${season}`)
+        ) {
           score += 8;
         }
       }
@@ -195,7 +203,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
     const targetEpNum = mediaType === "movie" ? 1 : Number(episode || 1);
     let targetEp = episodes.find((ep, idx) => {
-      const num = parseInt(ep.index || ep.episode || ep.number || (idx + 1), 10);
+      const num = parseInt(ep.index || ep.episode || ep.number || idx + 1, 10);
       return num === targetEpNum;
     });
 
