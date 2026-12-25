@@ -1,11 +1,12 @@
 const TMDB_API_KEY = "439c478a771f35c05022f9feabcca01c";
-const ANIMEIN_API = "https://animeinweb.com";
+const ANIMEIN_HOST = "https://animeinweb.com";
+const ANIMEIN_PATH = "/api/proxy/3/2";
 
 async function getAnimeTitles(tmdbId, mediaType) {
   const titles = new Set();
   try {
     const type = mediaType === "movie" ? "movie" : "tv";
-    const tmdbUrl = `https://themoviedb.org{type}/${tmdbId}?api_key=${TMDB_API_KEY}`;
+    const tmdbUrl = "https://themoviedb.org" + type + "/" + tmdbId + "?api_key=" + TMDB_API_KEY;
     const tmdbRes = await fetch(tmdbUrl);
     const tmdbData = await tmdbRes.json();
 
@@ -15,7 +16,7 @@ async function getAnimeTitles(tmdbId, mediaType) {
     if (origTitle) titles.add(origTitle);
 
     if (mainTitle) {
-      const jikanUrl = `https://jikan.moe{encodeURIComponent(mainTitle)}&limit=2`;
+      const jikanUrl = "https://jikan.moe" + encodeURIComponent(mainTitle) + "&limit=2";
       const jikanRes = await fetch(jikanUrl);
       const jikanData = await jikanRes.json();
       if (Array.isArray(jikanData.data)) {
@@ -38,6 +39,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
   const streams = [];
   const epNum = mediaType === "movie" ? 1 : Number(episode) || 1;
   const seasonNum = Number(season) || 1;
+  const baseApi = ANIMEIN_HOST + ANIMEIN_PATH;
 
   try {
     const titles = await getAnimeTitles(tmdbId, mediaType);
@@ -47,11 +49,11 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
     for (const rawTitle of titles) {
       const queries = seasonNum > 1
-        ? [`${rawTitle} Season ${seasonNum}`, `${rawTitle} ${seasonNum}`, rawTitle]
+        ? [rawTitle + " Season " + seasonNum, rawTitle + " " + seasonNum, rawTitle]
         : [rawTitle];
 
       for (const q of queries) {
-        const searchUrl = `${ANIMEIN_API}/movie/search?keyword=${encodeURIComponent(q)}&page=0`;
+        const searchUrl = baseApi + "/movie/search?keyword=" + encodeURIComponent(q) + "&page=0";
         const res = await fetch(searchUrl, {
           headers: {
             "User-Agent": "okhttp/4.12.0",
@@ -73,10 +75,9 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
     if (!matchedMovie || !matchedMovie.id) return [];
 
-    // Ambil daftar episode (cek page 0 dan page 1 jika episode > 20)
     let targetEp = null;
     for (let page = 0; page <= 2; page++) {
-      const epListUrl = `${ANIMEIN_API}/episode/list?id_movie=${matchedMovie.id}&page=${page}`;
+      const epListUrl = baseApi + "/episode/list?id_movie=" + matchedMovie.id + "&page=" + page;
       const epRes = await fetch(epListUrl, {
         headers: { "User-Agent": "okhttp/4.12.0" }
       });
@@ -93,7 +94,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
     if (!targetEp || !targetEp.id) return [];
 
-    const streamApiUrl = `${ANIMEIN_API}/episode/stream?id_episode=${targetEp.id}`;
+    const streamApiUrl = baseApi + "/episode/stream?id_episode=" + targetEp.id;
     const streamRes = await fetch(streamApiUrl, {
       headers: { "User-Agent": "okhttp/4.12.0" }
     });
@@ -108,13 +109,13 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       const serverName = srv.server || srv.name || "AnimeIn";
 
       streams.push({
-        name: `AnimeIn (${serverName})`,
-        title: `${matchedMovie.title || "Anime"} - Ep ${epNum} [Sub Indo]`,
+        name: "AnimeIn (" + serverName + ")",
+        title: (matchedMovie.title || "Anime") + " - Ep " + epNum + " [Sub Indo]",
         url: videoUrl,
         quality: String(quality),
         headers: {
           "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36",
-          "Referer": "https://animeinweb.com"
+          "Referer": ANIMEIN_HOST + "/"
         }
       });
     }
