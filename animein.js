@@ -1,7 +1,11 @@
-
 /*
  * Animein Provider for Nuvio
- * Final Version
+ * Version 1.1.0
+ *
+ * Fixes:
+ * - Support movie.synonyms
+ * - Detail metadata fallback for title matching
+ * - Your Name / Kimi no Nawa alias support
  *
  * Features:
  * - Strict title matching
@@ -9,7 +13,8 @@
  * - Release year validation
  * - TV season and episode support
  * - Direct MP4 / M3U8 / GoogleVideo links
- * - Automatic quality sorting (highest to lowest)
+ * - Automatic quality sorting
+ * - Duplicate stream removal
  *
  * Embedded servers requiring CloudStream loadExtractor
  * are not resolved.
@@ -34,9 +39,9 @@ const PLAYBACK_HEADERS = {
   "User-Agent": "okhttp/4.12.0"
 };
 
-// --------------------------------------------------
+// ========================================
 // AUTHENTICATION
-// --------------------------------------------------
+// ========================================
 
 function authParams() {
   return "id_user=0&key_client=guest&apk_ver=" +
@@ -79,6 +84,7 @@ async function fetchJson(url, headers) {
     if (!response || !response.ok) return null;
 
     return await response.json();
+
   } catch (error) {
     console.error(
       "[Animein] Request failed:",
@@ -136,7 +142,7 @@ async function apiGet(path, params) {
 
   const query = Object.assign({}, params || {});
 
-  const suffix = Object.keys(query).map(function (key) {
+  const suffix = Object.keys(query).map(function(key) {
     return encodeURIComponent(key) + "=" +
       encodeURIComponent(String(query[key]));
   }).join("&");
@@ -163,9 +169,9 @@ async function apiGet(path, params) {
   return null;
 }
 
-// --------------------------------------------------
+// ========================================
 // RESPONSE PARSER
-// --------------------------------------------------
+// ========================================
 
 function getArray(root, keys) {
   if (!root) return [];
@@ -201,9 +207,9 @@ function getArray(root, keys) {
   return [];
 }
 
-// --------------------------------------------------
+// ========================================
 // TITLE NORMALIZATION
-// --------------------------------------------------
+// ========================================
 
 function cleanTitle(value) {
   return String(value || "")
@@ -221,9 +227,6 @@ function normalizeMatchTitle(value) {
     .replace(/\s+/g, " ")
     .trim();
 }
-
-// Search aliases are only used as search queries.
-// They are never used to validate a result.
 
 function getSearchQueries(titles) {
   const output = [];
@@ -243,17 +246,59 @@ function getSearchQueries(titles) {
       .replace(/\s*[-–—:]\s*.*/, "")
       .trim();
 
-    if (simplified) {
-      output.push(simplified);
-    }
+    if (simplified) output.push(simplified);
   }
 
   return Array.from(new Set(output)).filter(Boolean);
 }
 
-// --------------------------------------------------
+// ========================================
+// CANDIDATE TITLE EXTRACTION
+// ========================================
+
+function getCandidateTitles(item) {
+  if (!item) return [];
+
+  const output = [
+    item.title,
+    item.movie_title,
+    item.name,
+    item.original_title,
+    item.title_en,
+    item.title_jp
+  ];
+
+  // Animein synonyms.
+  const synonyms = item.synonyms;
+
+  if (typeof synonyms === "string") {
+    output.push(...synonyms.split(/[,|;]/));
+
+  } else if (Array.isArray(synonyms)) {
+    for (const synonym of synonyms) {
+      if (typeof synonym === "string") {
+        output.push(synonym);
+
+      } else if (synonym && typeof synonym === "object") {
+        output.push(
+          synonym.title,
+          synonym.name
+        );
+      }
+    }
+  }
+
+  return [...new Set(
+    output
+      .filter(value => typeof value === "string")
+      .map(value => value.trim())
+      .filter(Boolean)
+  )];
+}
+
+// ========================================
 // RELEASE TYPE VALIDATION
-// --------------------------------------------------
+// ========================================
 
 function hasMovieMarker(value) {
   const title = cleanTitle(value);
@@ -292,9 +337,9 @@ function isWrongMediaType(item, mediaType) {
   return false;
 }
 
-// --------------------------------------------------
+// ========================================
 // RELEASE YEAR
-// --------------------------------------------------
+// ========================================
 
 function getReleaseYear(item) {
   const value = item && (
@@ -310,35 +355,31 @@ function getReleaseYear(item) {
   return match ? match[0] : "";
 }
 
-// --------------------------------------------------
+// ========================================
 // TITLE MATCHING
-// --------------------------------------------------
+// ========================================
 
 function titleScore(candidate, titles, mediaType, targetYear, item) {
   const candidateTitle = normalizeMatchTitle(candidate);
 
   if (!candidateTitle) return 0;
 
-  // Exact match against actual TMDB titles only.
-  const exactMatch = titles.some(function (title) {
+  const exactMatch = titles.some(function(title) {
     return normalizeMatchTitle(title) === candidateTitle;
   });
 
   if (!exactMatch) return 0;
 
-  // Reject incompatible release types.
   if (isWrongMediaType(item, mediaType)) {
     return 0;
   }
 
   const itemYear = getReleaseYear(item);
 
-  // Reject conflicting years when both are available.
   if (targetYear && itemYear && targetYear !== itemYear) {
     return 0;
   }
 
-  // Movie must have a movie marker or matching year.
   if (mediaType === "movie") {
     const hasMarker = hasMovieMarker(candidate);
 
@@ -350,9 +391,9 @@ function titleScore(candidate, titles, mediaType, targetYear, item) {
   return 100;
 }
 
-// --------------------------------------------------
+// ========================================
 // TMDB METADATA
-// --------------------------------------------------
+// ========================================
 
 async function getTmdbInfo(tmdbId, mediaType) {
   const type = mediaType === "tv" ? "tv" : "movie";
@@ -378,7 +419,6 @@ async function getTmdbInfo(tmdbId, mediaType) {
     info.original_name
   ].filter(Boolean);
 
-  // Alternative titles.
   const altUrl = "https://api.themoviedb.org/3/" +
     type + "/" +
     encodeURIComponent(String(tmdbId)) +
@@ -417,9 +457,32 @@ async function getTmdbInfo(tmdbId, mediaType) {
   };
 }
 
-// --------------------------------------------------
+// ========================================
+// ANIME DETAIL
+// ========================================
+
+async function getAnimeDetail(animeId) {
+  const result = await apiGet(
+    "3/2/movie/detail/" + encodeURIComponent(String(animeId))
+  );
+
+  if (!result || !result.json) return null;
+
+  const data = result.json.data;
+
+  if (!data) return null;
+
+  return {
+    data: data,
+    movie: data.movie || {},
+    season: Array.isArray(data.season) ? data.season : [],
+    base: result.base
+  };
+}
+
+// ========================================
 // ANIMEIN SEARCH
-// --------------------------------------------------
+// ========================================
 
 async function searchAnimein(titles, year, mediaType) {
   const queries = getSearchQueries(titles);
@@ -427,7 +490,8 @@ async function searchAnimein(titles, year, mediaType) {
   let best = null;
   let bestScore = 0;
 
-  const seenIds = new Set();
+  const checkedIds = new Set();
+  const detailCache = new Map();
 
   for (const query of queries) {
     const result = await apiGet("3/2/explore/movie", {
@@ -444,39 +508,82 @@ async function searchAnimein(titles, year, mediaType) {
     );
 
     for (const item of items) {
-      const name = item && (
-        item.title ||
-        item.movie_title ||
-        item.name
-      );
-
       const id = item && (
         item.id ||
         item.id_movie
       );
 
-      if (!name || id == null) continue;
+      if (id == null) continue;
 
       const idString = String(id);
 
-      if (seenIds.has(idString)) continue;
+      // Avoid checking the same anime repeatedly.
+      if (checkedIds.has(idString)) continue;
 
-      seenIds.add(idString);
+      checkedIds.add(idString);
 
-      const score = titleScore(
-        name,
-        titles,
-        mediaType,
-        year,
-        item
-      );
+      let candidate = item;
+
+      let candidateTitles = getCandidateTitles(candidate);
+
+      let score = 0;
+
+      // First, check the search result itself.
+      for (const name of candidateTitles) {
+        score = Math.max(
+          score,
+          titleScore(
+            name,
+            titles,
+            mediaType,
+            year,
+            candidate
+          )
+        );
+      }
+
+      // If no match, fetch full metadata.
+      // This is where Animein stores movie.synonyms.
+      if (score !== 100) {
+        let detail = detailCache.get(idString);
+
+        if (detail === undefined) {
+          detail = await getAnimeDetail(idString);
+          detailCache.set(idString, detail);
+        }
+
+        if (detail && detail.movie) {
+          candidate = Object.assign(
+            {},
+            item,
+            detail.movie
+          );
+
+          candidateTitles = getCandidateTitles(candidate);
+
+          score = 0;
+
+          for (const name of candidateTitles) {
+            score = Math.max(
+              score,
+              titleScore(
+                name,
+                titles,
+                mediaType,
+                year,
+                candidate
+              )
+            );
+          }
+        }
+      }
 
       if (score > bestScore) {
         bestScore = score;
 
         best = {
           id: idString,
-          title: name,
+          title: candidateTitles[0] || item.title || item.name,
           base: result.base,
           score: score
         };
@@ -487,9 +594,9 @@ async function searchAnimein(titles, year, mediaType) {
   return bestScore === 100 ? best : null;
 }
 
-// --------------------------------------------------
+// ========================================
 // SEASON AND EPISODE
-// --------------------------------------------------
+// ========================================
 
 function getEpisodeNumber(item, index) {
   const raw = item && (
@@ -514,19 +621,11 @@ function getSeasonNumber(value) {
 }
 
 async function resolveSeasonId(animeId, requestedSeason) {
-  const detailResult = await apiGet(
-    "3/2/movie/detail/" + encodeURIComponent(String(animeId))
-  );
+  const detail = await getAnimeDetail(animeId);
 
-  if (!detailResult || !detailResult.json) {
-    return null;
-  }
+  if (!detail) return null;
 
-  const data = detailResult.json.data;
-
-  const seasons = data && Array.isArray(data.season)
-    ? data.season
-    : [];
+  const seasons = detail.season;
 
   if (!seasons.length) {
     return String(animeId);
@@ -534,7 +633,7 @@ async function resolveSeasonId(animeId, requestedSeason) {
 
   const wanted = getSeasonNumber(requestedSeason);
 
-  const selected = seasons.find(function (item) {
+  const selected = seasons.find(function(item) {
     return getSeasonNumber(item.season) === wanted;
   });
 
@@ -543,9 +642,9 @@ async function resolveSeasonId(animeId, requestedSeason) {
     : null;
 }
 
-// --------------------------------------------------
+// ========================================
 // STREAM HELPERS
-// --------------------------------------------------
+// ========================================
 
 function parseQuality(value) {
   const match = String(value || "").match(/(\d{3,4})/);
@@ -569,12 +668,20 @@ function isDirectLink(url, type) {
     value.includes("assets_xyz");
 }
 
-// --------------------------------------------------
+// ========================================
 // MAIN STREAM FUNCTION
-// --------------------------------------------------
+// ========================================
 
 async function getStreams(tmdbId, mediaType, season, episode) {
   try {
+    if (
+      !TMDB_API_KEY ||
+      TMDB_API_KEY === "YOUR_NEW_TMDB_API_KEY"
+    ) {
+      throw new Error("TMDB API Key belum diisi");
+    }
+
+    // 1. TMDB metadata.
     const meta = await getTmdbInfo(tmdbId, mediaType);
 
     if (!meta || !meta.titles.length) {
@@ -582,6 +689,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       return [];
     }
 
+    // 2. Search Animein.
     const anime = await searchAnimein(
       meta.titles,
       meta.year,
@@ -604,10 +712,13 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     console.log(
       "[Animein] Exact match:",
       anime.title,
+      "ID:",
+      anime.id,
       "Score:",
       anime.score
     );
 
+    // 3. Resolve season.
     const isTv = mediaType === "tv";
     const seasonNumber = getSeasonNumber(season);
 
@@ -624,6 +735,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       return [];
     }
 
+    // 4. Get episodes.
     const epResult = await apiGet(
       "3/2/movie/episode/" +
       encodeURIComponent(seasonId)
@@ -641,12 +753,13 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       return [];
     }
 
+    // 5. Select target episode.
     const requestedEpisode = isTv
       ? Number(episode || 1)
       : null;
 
     const target = isTv
-      ? episodes.find(function (item, index) {
+      ? episodes.find(function(item, index) {
           return getEpisodeNumber(item, index) === requestedEpisode;
         })
       : episodes[0];
@@ -656,6 +769,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       return [];
     }
 
+    // 6. Get streams.
     const streamResult = await apiGet(
       "3/2/episode/streamnew/" +
       encodeURIComponent(String(target.id))
@@ -696,7 +810,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       const episodeLabel = isTv
         ? " S" +
           String(seasonNumber).padStart(2, "0") +
-          "•E" +
+          "E" +
           String(requestedEpisode).padStart(2, "0")
         : "";
 
@@ -713,8 +827,8 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       });
     }
 
-    // Sort resolutions from highest to lowest.
-    output.sort(function (a, b) {
+    // 7. Sort quality high to low.
+    output.sort(function(a, b) {
       return getQualityNumber(b.quality) -
         getQualityNumber(a.quality);
     });
@@ -726,7 +840,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
     console.log(
       "[Animein] Quality order:",
-      output.map(function (item) {
+      output.map(function(item) {
         return item.quality;
       }).join(", ")
     );
@@ -742,6 +856,10 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     return [];
   }
 }
+
+// ========================================
+// EXPORT
+// ========================================
 
 module.exports = {
   getStreams
