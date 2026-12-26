@@ -2,11 +2,12 @@
 /*
  * Animein provider for Nuvio
  * Supports direct MP4/M3U8/GoogleVideo-style links.
+ * Improved movie title matching and search aliases.
  * Resolves individual season IDs before fetching episodes.
  * Embedded servers requiring CloudStream loadExtractor are not resolved.
  */
 
-const TMDB_API_KEY = "98ae14df2b8d8f8f8136499daf79f0e0";
+const TMDB_API_KEY = "0e00e678e04e76d69b2fc7783a5f8d8a";
 
 const GATE_URL = "https://gate.nextanimelist.com";
 const DEFAULT_API_BASE = "https://animein.net";
@@ -138,6 +139,7 @@ async function apiGet(path, params) {
 
     if (json && !json.error) {
       cachedApiBase = base;
+
       return {
         json: json,
         base: base
@@ -223,6 +225,33 @@ function titleScore(candidate, titles) {
   return best;
 }
 
+function getMovieAliases(titles) {
+  const aliases = [];
+
+  for (const title of titles) {
+    const normalized = cleanTitle(title);
+
+    if (
+      normalized === "your name" ||
+      normalized === "your name kimi no na wa" ||
+      normalized === "kimi no na wa" ||
+      normalized === "kimi no nawa" ||
+      normalized === "kimi no namae"
+    ) {
+      aliases.push(
+        "Your Name",
+        "Your Name.",
+        "Kimi no Na wa",
+        "Kimi No Nawa",
+        "Kimi no Nawa",
+        "Kimi no Namae"
+      );
+    }
+  }
+
+  return Array.from(new Set(aliases));
+}
+
 async function getTmdbInfo(tmdbId, mediaType) {
   const type = mediaType === "tv" ? "tv" : "movie";
 
@@ -264,6 +293,16 @@ async function getTmdbInfo(tmdbId, mediaType) {
     }
   }
 
+  const aliases = type === "movie"
+    ? getMovieAliases(titles)
+    : [];
+
+  for (const alias of aliases) {
+    if (!titles.includes(alias)) {
+      titles.push(alias);
+    }
+  }
+
   return {
     title: title,
     titles: titles,
@@ -275,62 +314,50 @@ async function getTmdbInfo(tmdbId, mediaType) {
 }
 
 async function searchAnimein(titles) {
-  const paths = [
-    "data/movie/find",
-    "3/2/explore/movie"
-  ];
-
-  const keys = [
-    "query",
-    "q",
-    "search",
-    "keyword",
-    "title",
-    "name"
-  ];
+  const candidates = Array.from(new Set([
+    ...titles,
+    ...getMovieAliases(titles)
+  ].filter(Boolean)));
 
   let best = null;
   let bestScore = 0;
 
-  for (const path of paths) {
-    for (const key of keys) {
-      for (const title of titles.slice(0, 5)) {
-        const result = await apiGet(path, {
-          page: 1,
-          [key]: title
-        });
+  for (const title of candidates) {
+    const result = await apiGet("3/2/explore/movie", {
+      page: 0,
+      sort: "views",
+      keyword: title
+    });
 
-        if (!result) continue;
+    if (!result) continue;
 
-        const items = getArray(
-          result.json,
-          ["movie", "movies", "list", "items", "results"]
-        );
+    const items = getArray(
+      result.json,
+      ["movie", "movies", "list", "items", "results"]
+    );
 
-        for (const item of items) {
-          const name = item &&
-            (item.title || item.movie_title || item.name);
+    for (const item of items) {
+      const name = item &&
+        (item.title || item.movie_title || item.name);
 
-          const id = item && (item.id || item.id_movie);
+      const id = item && (item.id || item.id_movie);
 
-          if (!name || !id) continue;
+      if (!name || !id) continue;
 
-          const score = titleScore(name, titles);
+      const score = titleScore(name, candidates);
 
-          if (score > bestScore) {
-            bestScore = score;
+      if (score > bestScore) {
+        bestScore = score;
 
-            best = {
-              id: String(id),
-              title: name,
-              base: result.base
-            };
-          }
-        }
-
-        if (bestScore >= 99) return best;
+        best = {
+          id: String(id),
+          title: name,
+          base: result.base
+        };
       }
     }
+
+    if (bestScore >= 99) return best;
   }
 
   return bestScore >= 55 ? best : null;
