@@ -29,7 +29,7 @@ Designed to provide anime metadata and streaming sources through a simple addon 
 3. Select Add Addon.
 4. Enter the Sora addon URL:
 
-"https://YOUR-WORKER-DOMAIN/manifest.json"
+"https://raw.githubusercontent.com/N4pxyz/sora/main/manifest.json"
 
 5. Confirm the installation.
 6. Enjoy streaming!
