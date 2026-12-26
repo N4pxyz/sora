@@ -1,36 +1,37 @@
 
 {
   "name": "Sora",
-  "author": "N4pxyz",
   "version": "1.1.0",
-  "description": "Anime streaming Sub Indo",
-  "logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/SoraKasugano.jpg",
+  "description": "Anime streaming Sub Indo dari Animein dan NanimeID",
+"logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/SoraKasugano.jpg",
   "scrapers": [
     {
       "id": "animein",
       "name": "Animein",
-      "description": "Anime Indonesia dari Animein",
-      "version": "1.1.1",
+      "description": "Anime streaming dari Animein",
+      "version": "1.0.0",
       "author": "N4pxyz",
       "supportedTypes": ["movie", "tv"],
       "filename": "src/providers/animein.js",
       "enabled": true,
       "formats": ["mp4", "m3u8"],
-      "logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/animein.jpg",
-      "contentLanguage": ["id"]
+     "logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/animein.jpg",
+      "contentLanguage": ["id"],
+      "supportsExternalPlayer": true
     },
     {
       "id": "nanimeid",
       "name": "NanimeID",
-      "description": "Anime Indonesia dari NanimeID",
-      "version": "1.1.1",
+      "description": "Anime streaming Sub Indo dari NanimeID",
+      "version": "1.0.0",
       "author": "N4pxyz",
       "supportedTypes": ["movie", "tv"],
       "filename": "src/providers/nanimeid.js",
       "enabled": true,
-      "formats": ["mp4", "m3u8"],
-      "logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/nanimeid.jpg",
-      "contentLanguage": ["id"]
+      "formats": ["mp4"],
+     "logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/nanimeid.jpg",
+      "contentLanguage": ["id"],
+      "supportsExternalPlayer": true
     }
   ]
 }
