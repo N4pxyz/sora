@@ -1,71 +1,31 @@
 🌸 Sora
 
-Sora is an anime streaming addon for Nuvio, powered by Animein and NanimeID.
+Anime streaming plugin for Nuvio.
 
-Designed to provide anime metadata and streaming sources through a simple addon installation.
+Features
 
-✨ Features
+- Animein provider
+- NanimeID provider
+- Indonesian anime sources
+- Multiple video qualities
+- Movie & TV series support
 
-- Animein streaming provider
-- NanimeID streaming provider
-- Indonesian anime streaming sources
-- Movie and TV series support
-- Multiple video quality options
-- MP4 and M3U8 stream support
-- Automatic metadata matching
-- Season and episode support
-- Direct stream links
+Installation
 
-📱 Compatibility
-
-- Nuvio Mobile
-- Nuvio Addon System
-- Nuvio 1.1.0-beta.11 or newer compatible versions
-
-📥 Installation
-
-1. Open Nuvio.
-2. Navigate to the Addons section.
-3. Select Add Addon.
-4. Enter the Sora addon URL:
+Add Sora to Nuvio using the addon manifest URL:
 
 "https://raw.githubusercontent.com/N4pxyz/sora/main/manifest.json"
 
-5. Confirm the installation.
-6. Enjoy streaming!
-
-🔌 Providers
-
-Provider| Content
-Animein| Anime streaming
-NanimeID| Anime streaming
-
-🔒 Source Code
-
-Sora uses a server-side architecture.
-
-The addon communicates with a remotely hosted backend. Provider implementations and internal scraping logic are maintained privately and are not distributed with the public installation manifest.
-
-⚙️ Technology
-
-- JavaScript
-- Cloudflare Workers
-- Nuvio Addon API
-- Animein
-- NanimeID
-
-⚠️ Disclaimer
-
-Sora is an independent community project and is not affiliated with Animein, NanimeID, or Nuvio.
-
-All content availability depends on the respective third-party providers.
-
-👨‍💻 Developer
+Developer
 
 N4pxyz
 
-GitHub: https://github.com/N4pxyz
+"GitHub" (https://github.com/N4pxyz)
+
+Disclaimer
+
+Sora is an independent community project and is not affiliated with Nuvio, Animein, or NanimeID.
 
 ---
 
-Made with 🌸 for anime fans.
+Made with 🌸 by N4pxyz
