@@ -1,7 +1,20 @@
 
+/*
+ * NanimeID Provider for Nuvio
+ * Version 1.1.0
+ *
+ * Features:
+ * - Strict title matching
+ * - Movie / TV / OVA / Special separation
+ * - Release year validation
+ * - Season and episode matching
+ * - Automatic quality sorting
+ * - Duplicate stream removal
+ */
+
 const BASE_URL = "https://mainappsv1.nanimeid.xyz/2.1.0";
 
-// Masukkan TMDB API Key milikmu.
+// Masukkan TMDB API Key BARU milikmu.
 const TMDB_API_KEY = "0e00e678e04e76d69b2fc7783a5f8d8a";
 
 const API_HEADERS = {
@@ -36,8 +49,7 @@ async function fetchJson(url, headers = API_HEADERS) {
 async function getTmdbInfo(tmdbId, mediaType, season) {
   const type = mediaType === "movie" ? "movie" : "tv";
 
-  const base = `https://api.themoviedb.org/3/${type}/${tmdbId}`;
-
+  const base = `https://api.themoviedb.org/3/${type}/${encodeURIComponent(tmdbId)}`;
   const key = `api_key=${encodeURIComponent(TMDB_API_KEY)}`;
 
   const requests = [
@@ -47,7 +59,7 @@ async function getTmdbInfo(tmdbId, mediaType, season) {
 
   if (type === "tv" && Number(season) > 0) {
     requests.push(
-      fetchJson(`${base}/season/${season}?${key}&language=en-US`)
+      fetchJson(`${base}/season/${encodeURIComponent(season)}?${key}&language=en-US`)
     );
   }
 
@@ -82,7 +94,12 @@ async function getTmdbInfo(tmdbId, mediaType, season) {
   ];
 
   for (const item of altTitles) {
-    titles.push(item.title);
+    const name = item && (
+      item.title ||
+      item.name
+    );
+
+    if (name) titles.push(name);
   }
 
   if (seasonData?.name) {
@@ -91,14 +108,10 @@ async function getTmdbInfo(tmdbId, mediaType, season) {
     );
   }
 
-  const uniqueTitles = [...new Set(
-    titles.filter(Boolean)
-  )];
-
   return {
     title: main.title || main.name,
-    titles: uniqueTitles,
-    year: (
+    titles: [...new Set(titles.filter(Boolean))],
+    year: String(
       main.release_date ||
       main.first_air_date ||
       ""
@@ -107,51 +120,122 @@ async function getTmdbInfo(tmdbId, mediaType, season) {
 }
 
 // ========================================
-// TITLE MATCHING
+// TITLE NORMALIZATION
 // ========================================
 
 function normalizeTitle(value) {
   return String(value || "")
+    .normalize("NFKC")
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/&/g, " and ")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
-function titleSimilarity(a, b) {
-  const first = normalizeTitle(a);
-  const second = normalizeTitle(b);
-
-  if (!first || !second) return 0;
-
-  if (first === second) return 100;
-
-  if (first.includes(second) || second.includes(first)) {
-    return 88;
-  }
-
-  const wordsA = new Set(first.split(/\s+/));
-  const wordsB = new Set(second.split(/\s+/));
-
-  const intersection = [...wordsA].filter(
-    word => wordsB.has(word)
-  ).length;
-
-  const union = new Set([...wordsA, ...wordsB]).size;
-
-  return union ? (intersection / union) * 80 : 0;
+// Remove season indicators only for base-title comparison.
+function normalizeBaseTitle(value) {
+  return normalizeTitle(value)
+    .replace(/\bseason\s+\d+\b/g, " ")
+    .replace(/\b\d+(?:st|nd|rd|th)\s+season\b/g, " ")
+    .replace(/\bpart\s+\d+\b/g, " ")
+    .replace(/\bs\d+\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
+// ========================================
+// CANDIDATE TITLES
+// ========================================
+
 function getCandidateTitles(item) {
-  return [
+  const output = [
     item.nama_anime,
     item.title_en,
-    item.title_jp,
-    ...(item.aliases || []).map(a => a.alias),
-    ...(item.tags_anime || [])
-  ].filter(Boolean);
+    item.title_jp
+  ];
+
+  if (Array.isArray(item.aliases)) {
+    for (const alias of item.aliases) {
+      if (typeof alias === "string") {
+        output.push(alias);
+      } else if (alias && typeof alias === "object") {
+        output.push(
+          alias.alias,
+          alias.title,
+          alias.nama_anime
+        );
+      }
+    }
+  }
+
+  return [...new Set(
+    output.filter(value =>
+      typeof value === "string" && value.trim()
+    )
+  )];
+}
+
+// ========================================
+// RELEASE YEAR
+// ========================================
+
+function getReleaseYear(item) {
+  const values = [
+    item.tahun,
+    item.year,
+    item.release_year,
+    item.release_date,
+    item.first_air_date,
+    item.tanggal_rilis,
+    item.date
+  ];
+
+  for (const value of values) {
+    const match = String(value || "").match(/\b(19|20)\d{2}\b/);
+
+    if (match) return match[0];
+  }
+
+  return "";
+}
+
+// ========================================
+// MEDIA TYPE VALIDATION
+// ========================================
+
+function getItemMediaType(item) {
+  return [
+    item.label_anime,
+    item.type,
+    item.media_type,
+    item.movie_type,
+    item.category,
+    item.kind
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+function isWrongMediaType(item, mediaType) {
+  const type = getItemMediaType(item);
+
+  if (!type) return false;
+
+  const isMovie = /\b(movie|film)\b/i.test(type);
+
+  const isSpecial = /\b(ova|oad|special|episode)\b/i.test(type);
+
+  const isSeries = /\b(tv|series|tv series)\b/i.test(type);
+
+  if (mediaType === "movie") {
+    return isSpecial || isSeries;
+  }
+
+  return isMovie || isSpecial;
 }
 
 // ========================================
@@ -173,24 +257,78 @@ function getSeasonNumber(value) {
   for (const pattern of patterns) {
     const match = text.match(pattern);
 
-    if (match) {
-      return Number(match[1]);
-    }
+    if (match) return Number(match[1]);
   }
 
   return null;
 }
 
 function getCandidateSeason(item) {
-  const titles = getCandidateTitles(item);
+  const values = [
+    item.season,
+    item.season_number,
+    item.nomor_season,
+    item.nama_anime,
+    item.title_en,
+    item.title_jp
+  ];
 
-  for (const title of titles) {
-    const season = getSeasonNumber(title);
+  for (const value of values) {
+    const season = getSeasonNumber(value);
 
     if (season !== null) return season;
   }
 
   return null;
+}
+
+// ========================================
+// STRICT TITLE MATCHING
+// ========================================
+
+function titleScore(candidate, titles, mediaType, year, item) {
+  const candidateTitle = normalizeTitle(candidate);
+  const candidateBase = normalizeBaseTitle(candidate);
+
+  if (!candidateTitle || !candidateBase) return 0;
+
+  // Reject incompatible release types.
+  if (isWrongMediaType(item, mediaType)) {
+    return 0;
+  }
+
+  // Compare only against real TMDB titles.
+  const exactMatch = titles.some(function (title) {
+    const normalized = normalizeTitle(title);
+    const base = normalizeBaseTitle(title);
+
+    return (
+      candidateTitle === normalized ||
+      candidateBase === base
+    );
+  });
+
+  if (!exactMatch) return 0;
+
+  // Validate release year when available.
+  const itemYear = getReleaseYear(item);
+
+  if (year && itemYear && year !== itemYear) {
+    return 0;
+  }
+
+  // Movie must not be an explicitly labeled TV/OVA/Special.
+  if (mediaType === "movie") {
+    const type = getItemMediaType(item);
+
+    if (
+      /\b(tv|series|ova|oad|special|episode)\b/i.test(type)
+    ) {
+      return 0;
+    }
+  }
+
+  return 100;
 }
 
 // ========================================
@@ -208,8 +346,8 @@ async function searchNanimeID(meta, mediaType, season) {
   }
 
   const uniqueQueries = [...new Set(
-    queries.map(q => q.trim()).filter(Boolean)
-  )].slice(0, 8);
+    queries.map(q => String(q).trim()).filter(Boolean)
+  )];
 
   const candidates = new Map();
 
@@ -218,56 +356,63 @@ async function searchNanimeID(meta, mediaType, season) {
       const url = `${BASE_URL}/anime/search?q=${encodeURIComponent(query)}`;
       const result = await fetchJson(url);
 
-      for (const item of result.data || []) {
-        if (item.id != null) {
+      const items = Array.isArray(result.data)
+        ? result.data
+        : [];
+
+      for (const item of items) {
+        if (item && item.id != null) {
           candidates.set(String(item.id), item);
         }
       }
     } catch (error) {
-      // Lanjutkan pencarian dengan judul berikutnya.
+      console.log(
+        "[NanimeID] Search failed:",
+        error.message
+      );
     }
   }
 
   let bestItem = null;
-  let bestScore = -Infinity;
+  let bestScore = 0;
 
   for (const item of candidates.values()) {
-    const label = String(item.label_anime || "").toLowerCase();
-
-    // Pisahkan film dan serial TV.
-    if (mediaType === "movie") {
-      if (label && !label.includes("movie")) continue;
-    } else {
-      if (label.includes("movie")) continue;
-    }
-
     const candidateTitles = getCandidateTitles(item);
+
+    if (!candidateTitles.length) continue;
 
     let score = 0;
 
-    for (const sourceTitle of meta.titles) {
-      for (const candidateTitle of candidateTitles) {
-        score = Math.max(
-          score,
-          titleSimilarity(sourceTitle, candidateTitle)
-        );
-      }
+    for (const candidateTitle of candidateTitles) {
+      score = Math.max(
+        score,
+        titleScore(
+          candidateTitle,
+          meta.titles,
+          mediaType,
+          meta.year,
+          item
+        )
+      );
     }
 
-    // Prioritas pencocokan season.
+    // Validate requested season.
     if (mediaType !== "movie") {
+      const requestedSeason = Number(season || 1);
       const candidateSeason = getCandidateSeason(item);
 
-      if (Number(season) > 1) {
-        if (candidateSeason === Number(season)) {
-          score += 45;
-        } else if (candidateSeason !== null) {
-          score -= 45;
-        } else {
-          score -= 12;
+      if (requestedSeason > 1) {
+        if (
+          candidateSeason !== null &&
+          candidateSeason !== requestedSeason
+        ) {
+          score = 0;
         }
-      } else if (candidateSeason !== null && candidateSeason > 1) {
-        score -= 35;
+      } else if (
+        candidateSeason !== null &&
+        candidateSeason > 1
+      ) {
+        score = 0;
       }
     }
 
@@ -277,9 +422,18 @@ async function searchNanimeID(meta, mediaType, season) {
     }
   }
 
-  if (!bestItem || bestScore < 35) {
+  // Only accept validated matches.
+  if (!bestItem || bestScore !== 100) {
+    console.log("[NanimeID] No exact title match");
     return null;
   }
+
+  console.log(
+    "[NanimeID] Matched:",
+    bestItem.nama_anime,
+    "Score:",
+    bestScore
+  );
 
   return bestItem;
 }
@@ -290,10 +444,12 @@ async function searchNanimeID(meta, mediaType, season) {
 
 async function getAnimeDetail(id) {
   const result = await fetchJson(
-    `${BASE_URL}/anime/${id}`
+    `${BASE_URL}/anime/${encodeURIComponent(String(id))}`
   );
 
-  return result.data || null;
+  return result && result.data
+    ? result.data
+    : null;
 }
 
 // ========================================
@@ -311,9 +467,7 @@ function getEpisodeNumber(item, index) {
     item.judul_episode || ""
   ).match(/episode\s*(\d+)/i);
 
-  if (match) {
-    return Number(match[1]);
-  }
+  if (match) return Number(match[1]);
 
   return index + 1;
 }
@@ -323,15 +477,13 @@ function selectEpisode(detail, mediaType, episodeNumber) {
 
   if (!episodes.length) return null;
 
-  // Film menggunakan satu entri episode.
   if (mediaType === "movie") {
     return episodes[0];
   }
 
-  // Cari nomor episode yang benar.
-  const target = Number(episodeNumber);
+  const target = Number(episodeNumber || 1);
 
-  return episodes.find((item, index) => {
+  return episodes.find(function (item, index) {
     return getEpisodeNumber(item, index) === target;
   }) || null;
 }
@@ -341,7 +493,7 @@ function selectEpisode(detail, mediaType, episodeNumber) {
 // ========================================
 
 function qualityRank(value) {
-  const match = String(value || "").match(/(\d+)p/i);
+  const match = String(value || "").match(/(\d{3,4})/);
 
   return match ? Number(match[1]) : 0;
 }
@@ -357,20 +509,29 @@ async function getStreams(
   episode
 ) {
   try {
-    const type = mediaType === "movie" ? "movie" : "tv";
+    const type = mediaType === "movie"
+      ? "movie"
+      : "tv";
 
-    if (!TMDB_API_KEY || TMDB_API_KEY === "YOUR_TMDB_API_KEY") {
+    if (
+      !TMDB_API_KEY ||
+      TMDB_API_KEY === "YOUR_NEW_TMDB_API_KEY"
+    ) {
       throw new Error("TMDB API Key belum diisi");
     }
 
-    // 1. Ambil metadata TMDB.
+    // 1. TMDB metadata.
     const meta = await getTmdbInfo(
       tmdbId,
       type,
       season
     );
 
-    // 2. Cari anime di NanimeID.
+    if (!meta || !meta.titles.length) {
+      return [];
+    }
+
+    // 2. Search NanimeID.
     const anime = await searchNanimeID(
       meta,
       type,
@@ -379,12 +540,12 @@ async function getStreams(
 
     if (!anime) return [];
 
-    // 3. Ambil detail anime.
+    // 3. Anime detail.
     const detail = await getAnimeDetail(anime.id);
 
     if (!detail) return [];
 
-    // 4. Pilih episode atau film.
+    // 4. Select episode.
     const selectedEpisode = selectEpisode(
       detail,
       type,
@@ -393,21 +554,17 @@ async function getStreams(
 
     if (!selectedEpisode) return [];
 
-    // 5. Ambil daftar kualitas.
-    const qualities = selectedEpisode.qualities || [];
-
-    const sortedQualities = [...qualities].sort(
-      (a, b) => qualityRank(b.nama_quality) -
-                qualityRank(a.nama_quality)
-    );
+    // 5. Get qualities.
+    const qualities = Array.isArray(selectedEpisode.qualities)
+      ? selectedEpisode.qualities
+      : [];
 
     const streams = [];
+    const seenUrls = new Set();
 
-    for (const item of sortedQualities) {
-      const url = item.source_quality;
+    for (const item of qualities) {
+      const url = item && item.source_quality;
 
-      // Terima URL video HTTP/HTTPS,
-      // termasuk URL yang tidak berakhiran .mp4.
       if (
         typeof url !== "string" ||
         !/^https?:\/\//i.test(url)
@@ -415,29 +572,49 @@ async function getStreams(
         continue;
       }
 
+      if (seenUrls.has(url)) continue;
+
+      seenUrls.add(url);
+
       const quality = item.nama_quality || "Unknown";
 
-      let title;
-
-      if (type === "movie") {
-        title = `${meta.title} • ${quality}`;
-      } else {
-        title = `${meta.title} • S${season}E${episode} • ${quality}`;
-      }
+      const title = type === "movie"
+        ? `${meta.title} • ${quality}`
+        : `${meta.title} • S${String(season || 1).padStart(2, "0")}E${String(episode || 1).padStart(2, "0")} • ${quality}`;
 
       streams.push({
         name: "NanimeID",
         title,
         url,
         quality,
-        headers: STREAM_HEADERS
+        headers: Object.assign({}, STREAM_HEADERS)
       });
     }
+
+    // 6. Highest resolution first.
+    streams.sort(function (a, b) {
+      return qualityRank(b.quality) -
+        qualityRank(a.quality);
+    });
+
+    console.log(
+      "[NanimeID] Streams found:",
+      streams.length
+    );
+
+    console.log(
+      "[NanimeID] Quality order:",
+      streams.map(item => item.quality).join(", ")
+    );
 
     return streams;
 
   } catch (error) {
-    console.error("NanimeID Error:", error);
+    console.error(
+      "[NanimeID] Error:",
+      error && error.message ? error.message : error
+    );
+
     return [];
   }
 }
