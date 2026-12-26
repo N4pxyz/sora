@@ -1,10 +1,18 @@
 
 /*
  * Animein Provider for Nuvio
- * Universal Anime Movie Search
- * Supports direct MP4/M3U8/GoogleVideo-style links.
- * Supports TV seasons and individual episodes.
- * Embedded servers requiring CloudStream loadExtractor are not resolved.
+ * Final Version
+ *
+ * Features:
+ * - Strict title matching
+ * - Movie / TV separation
+ * - Release year validation
+ * - TV season and episode support
+ * - Direct MP4 / M3U8 / GoogleVideo links
+ * - Automatic quality sorting (highest to lowest)
+ *
+ * Embedded servers requiring CloudStream loadExtractor
+ * are not resolved.
  */
 
 const TMDB_API_KEY = "0e00e678e04e76d69b2fc7783a5f8d8a";
@@ -207,17 +215,18 @@ function cleanTitle(value) {
     .trim();
 }
 
-function getMovieAliases(titles) {
-  const output = [];
+function normalizeMatchTitle(value) {
+  return cleanTitle(value)
+    .replace(/\bthe\s+movie\b/g, "movie")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
-  const removablePatterns = [
-    /\bthe movie\b/gi,
-    /\bmovie\b/gi,
-    /\bfilm\b/gi,
-    /\bgekijouban\b/gi,
-    /\bgekijoban\b/gi,
-    /\bgekijōban\b/gi
-  ];
+// Search aliases are only used as search queries.
+// They are never used to validate a result.
+
+function getSearchQueries(titles) {
+  const output = [];
 
   for (const title of titles) {
     const raw = String(title || "").trim();
@@ -230,29 +239,12 @@ function getMovieAliases(titles) {
 
     if (clean) output.push(clean);
 
-    // Remove subtitle after common separators.
     const simplified = raw
       .replace(/\s*[-–—:]\s*.*/, "")
       .trim();
 
     if (simplified) {
       output.push(simplified);
-      output.push(cleanTitle(simplified));
-    }
-
-    // Remove common movie suffixes.
-    let withoutMovie = clean;
-
-    for (const pattern of removablePatterns) {
-      withoutMovie = withoutMovie.replace(pattern, " ");
-    }
-
-    withoutMovie = withoutMovie
-      .replace(/\s+/g, " ")
-      .trim();
-
-    if (withoutMovie) {
-      output.push(withoutMovie);
     }
   }
 
@@ -260,60 +252,102 @@ function getMovieAliases(titles) {
 }
 
 // --------------------------------------------------
-// TITLE MATCHING
+// RELEASE TYPE VALIDATION
 // --------------------------------------------------
 
-function titleScore(candidate, titles) {
-  const c = cleanTitle(candidate);
+function hasMovieMarker(value) {
+  const title = cleanTitle(value);
 
-  if (!c) return 0;
+  return /\b(movie|film|gekijouban|gekijoban)\b/i.test(title);
+}
 
-  let best = 0;
+function getItemMediaType(item) {
+  const values = [
+    item && item.type,
+    item && item.media_type,
+    item && item.movie_type,
+    item && item.category,
+    item && item.kind
+  ];
 
-  for (const raw of titles) {
-    const t = cleanTitle(raw);
+  return values
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
 
-    if (!t) continue;
+function isWrongMediaType(item, mediaType) {
+  const type = getItemMediaType(item);
 
-    if (c === t) {
-      best = Math.max(best, 100);
-      continue;
-    }
+  if (!type) return false;
 
-    if (c.includes(t) || t.includes(c)) {
-      best = Math.max(best, 85);
-      continue;
-    }
-
-    const words = t.split(" ").filter(Boolean);
-
-    const candidateWords = c.split(" ");
-
-    const matches = words.filter(function (word) {
-      return candidateWords.includes(word);
-    }).length;
-
-    if (words.length) {
-      const score = 70 * matches / words.length;
-
-      best = Math.max(best, score);
-    }
+  if (mediaType === "movie") {
+    return /\b(tv|series|ova|special|episode)\b/i.test(type);
   }
 
-  return best;
+  if (mediaType === "tv") {
+    return /\b(movie|film)\b/i.test(type);
+  }
+
+  return false;
 }
+
+// --------------------------------------------------
+// RELEASE YEAR
+// --------------------------------------------------
 
 function getReleaseYear(item) {
   const value = item && (
     item.year ||
     item.release_year ||
     item.release_date ||
+    item.first_air_date ||
     item.date
   );
 
   const match = String(value || "").match(/\b(19|20)\d{2}\b/);
 
   return match ? match[0] : "";
+}
+
+// --------------------------------------------------
+// TITLE MATCHING
+// --------------------------------------------------
+
+function titleScore(candidate, titles, mediaType, targetYear, item) {
+  const candidateTitle = normalizeMatchTitle(candidate);
+
+  if (!candidateTitle) return 0;
+
+  // Exact match against actual TMDB titles only.
+  const exactMatch = titles.some(function (title) {
+    return normalizeMatchTitle(title) === candidateTitle;
+  });
+
+  if (!exactMatch) return 0;
+
+  // Reject incompatible release types.
+  if (isWrongMediaType(item, mediaType)) {
+    return 0;
+  }
+
+  const itemYear = getReleaseYear(item);
+
+  // Reject conflicting years when both are available.
+  if (targetYear && itemYear && targetYear !== itemYear) {
+    return 0;
+  }
+
+  // Movie must have a movie marker or matching year.
+  if (mediaType === "movie") {
+    const hasMarker = hasMovieMarker(candidate);
+
+    if (!hasMarker && !(targetYear && itemYear === targetYear)) {
+      return 0;
+    }
+  }
+
+  return 100;
 }
 
 // --------------------------------------------------
@@ -373,7 +407,7 @@ async function getTmdbInfo(tmdbId, mediaType) {
 
   return {
     title: title,
-    titles: titles,
+    titles: Array.from(new Set(titles)),
     year: String(
       info.release_date ||
       info.first_air_date ||
@@ -384,22 +418,22 @@ async function getTmdbInfo(tmdbId, mediaType) {
 }
 
 // --------------------------------------------------
-// UNIVERSAL ANIMEIN SEARCH
+// ANIMEIN SEARCH
 // --------------------------------------------------
 
-async function searchAnimein(titles, year) {
-  const candidates = getMovieAliases(titles);
+async function searchAnimein(titles, year, mediaType) {
+  const queries = getSearchQueries(titles);
 
   let best = null;
   let bestScore = 0;
 
   const seenIds = new Set();
 
-  for (const title of candidates) {
+  for (const query of queries) {
     const result = await apiGet("3/2/explore/movie", {
       page: 0,
       sort: "views",
-      keyword: title
+      keyword: query
     });
 
     if (!result) continue;
@@ -425,22 +459,17 @@ async function searchAnimein(titles, year) {
 
       const idString = String(id);
 
-      // Avoid processing the same result repeatedly.
       if (seenIds.has(idString)) continue;
 
       seenIds.add(idString);
 
-      let score = titleScore(name, titles);
-
-      const itemYear = getReleaseYear(item);
-
-      if (year && itemYear) {
-        if (year === itemYear) {
-          score += 12;
-        } else {
-          score -= 12;
-        }
-      }
+      const score = titleScore(
+        name,
+        titles,
+        mediaType,
+        year,
+        item
+      );
 
       if (score > bestScore) {
         bestScore = score;
@@ -453,14 +482,9 @@ async function searchAnimein(titles, year) {
         };
       }
     }
-
-    // Exact title match.
-    if (bestScore >= 100) {
-      return best;
-    }
   }
 
-  return bestScore >= 55 ? best : null;
+  return bestScore === 100 ? best : null;
 }
 
 // --------------------------------------------------
@@ -529,6 +553,12 @@ function parseQuality(value) {
   return match ? match[1] + "p" : "Unknown";
 }
 
+function getQualityNumber(value) {
+  const match = String(value || "").match(/(\d{3,4})/);
+
+  return match ? Number(match[1]) : 0;
+}
+
 function isDirectLink(url, type) {
   const value = String(url || "").toLowerCase();
 
@@ -554,20 +584,25 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
     const anime = await searchAnimein(
       meta.titles,
-      meta.year
+      meta.year,
+      mediaType
     );
 
     if (!anime) {
       console.log(
-        "[Animein] No matching title:",
-        meta.title
+        "[Animein] No exact matching title:",
+        meta.title,
+        "Year:",
+        meta.year,
+        "Type:",
+        mediaType
       );
 
       return [];
     }
 
     console.log(
-      "[Animein] Matched:",
+      "[Animein] Exact match:",
       anime.title,
       "Score:",
       anime.score
@@ -610,8 +645,6 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       ? Number(episode || 1)
       : null;
 
-    // Movie: use first available episode.
-    // TV: find requested episode.
     const target = isTv
       ? episodes.find(function (item, index) {
           return getEpisodeNumber(item, index) === requestedEpisode;
@@ -680,9 +713,22 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       });
     }
 
+    // Sort resolutions from highest to lowest.
+    output.sort(function (a, b) {
+      return getQualityNumber(b.quality) -
+        getQualityNumber(a.quality);
+    });
+
     console.log(
       "[Animein] Streams found:",
       output.length
+    );
+
+    console.log(
+      "[Animein] Quality order:",
+      output.map(function (item) {
+        return item.quality;
+      }).join(", ")
     );
 
     return output;
