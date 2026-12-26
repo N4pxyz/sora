@@ -1,9 +1,9 @@
 
 /*
- * Animein provider for Nuvio
+ * Animein Provider for Nuvio
+ * Universal Anime Movie Search
  * Supports direct MP4/M3U8/GoogleVideo-style links.
- * Improved movie title matching and search aliases.
- * Resolves individual season IDs before fetching episodes.
+ * Supports TV seasons and individual episodes.
  * Embedded servers requiring CloudStream loadExtractor are not resolved.
  */
 
@@ -25,6 +25,10 @@ const API_HEADERS = {
 const PLAYBACK_HEADERS = {
   "User-Agent": "okhttp/4.12.0"
 };
+
+// --------------------------------------------------
+// AUTHENTICATION
+// --------------------------------------------------
 
 function authParams() {
   return "id_user=0&key_client=guest&apk_ver=" +
@@ -72,6 +76,7 @@ async function fetchJson(url, headers) {
       "[Animein] Request failed:",
       error && error.message ? error.message : error
     );
+
     return null;
   }
 }
@@ -150,6 +155,10 @@ async function apiGet(path, params) {
   return null;
 }
 
+// --------------------------------------------------
+// RESPONSE PARSER
+// --------------------------------------------------
+
 function getArray(root, keys) {
   if (!root) return [];
 
@@ -159,7 +168,9 @@ function getArray(root, keys) {
 
   if (data && typeof data === "object") {
     for (const key of keys) {
-      if (Array.isArray(data[key])) return data[key];
+      if (Array.isArray(data[key])) {
+        return data[key];
+      }
     }
 
     for (const key of Object.keys(data)) {
@@ -174,21 +185,83 @@ function getArray(root, keys) {
   }
 
   for (const key of keys) {
-    if (Array.isArray(root[key])) return root[key];
+    if (Array.isArray(root[key])) {
+      return root[key];
+    }
   }
 
   return [];
 }
 
+// --------------------------------------------------
+// TITLE NORMALIZATION
+// --------------------------------------------------
+
 function cleanTitle(value) {
   return String(value || "")
+    .normalize("NFKC")
     .toLowerCase()
     .replace(/[：:]/g, " ")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
-    .replace(/\b( season \d+| s\d+| cour \d+)\b/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
+
+function getMovieAliases(titles) {
+  const output = [];
+
+  const removablePatterns = [
+    /\bthe movie\b/gi,
+    /\bmovie\b/gi,
+    /\bfilm\b/gi,
+    /\bgekijouban\b/gi,
+    /\bgekijoban\b/gi,
+    /\bgekijōban\b/gi
+  ];
+
+  for (const title of titles) {
+    const raw = String(title || "").trim();
+
+    if (!raw) continue;
+
+    output.push(raw);
+
+    const clean = cleanTitle(raw);
+
+    if (clean) output.push(clean);
+
+    // Remove subtitle after common separators.
+    const simplified = raw
+      .replace(/\s*[-–—:]\s*.*/, "")
+      .trim();
+
+    if (simplified) {
+      output.push(simplified);
+      output.push(cleanTitle(simplified));
+    }
+
+    // Remove common movie suffixes.
+    let withoutMovie = clean;
+
+    for (const pattern of removablePatterns) {
+      withoutMovie = withoutMovie.replace(pattern, " ");
+    }
+
+    withoutMovie = withoutMovie
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (withoutMovie) {
+      output.push(withoutMovie);
+    }
+  }
+
+  return Array.from(new Set(output)).filter(Boolean);
+}
+
+// --------------------------------------------------
+// TITLE MATCHING
+// --------------------------------------------------
 
 function titleScore(candidate, titles) {
   const c = cleanTitle(candidate);
@@ -204,53 +277,48 @@ function titleScore(candidate, titles) {
 
     if (c === t) {
       best = Math.max(best, 100);
-    } else if (c.includes(t) || t.includes(c)) {
-      best = Math.max(best, 80);
-    } else {
-      const words = t.split(" ").filter(Boolean);
+      continue;
+    }
 
-      const matches = words.filter(function (word) {
-        return c.includes(word);
-      }).length;
+    if (c.includes(t) || t.includes(c)) {
+      best = Math.max(best, 85);
+      continue;
+    }
 
-      if (words.length) {
-        best = Math.max(
-          best,
-          60 * matches / words.length
-        );
-      }
+    const words = t.split(" ").filter(Boolean);
+
+    const candidateWords = c.split(" ");
+
+    const matches = words.filter(function (word) {
+      return candidateWords.includes(word);
+    }).length;
+
+    if (words.length) {
+      const score = 70 * matches / words.length;
+
+      best = Math.max(best, score);
     }
   }
 
   return best;
 }
 
-function getMovieAliases(titles) {
-  const aliases = [];
+function getReleaseYear(item) {
+  const value = item && (
+    item.year ||
+    item.release_year ||
+    item.release_date ||
+    item.date
+  );
 
-  for (const title of titles) {
-    const normalized = cleanTitle(title);
+  const match = String(value || "").match(/\b(19|20)\d{2}\b/);
 
-    if (
-      normalized === "your name" ||
-      normalized === "your name kimi no na wa" ||
-      normalized === "kimi no na wa" ||
-      normalized === "kimi no nawa" ||
-      normalized === "kimi no namae"
-    ) {
-      aliases.push(
-        "Your Name",
-        "Your Name.",
-        "Kimi no Na wa",
-        "Kimi No Nawa",
-        "Kimi no Nawa",
-        "Kimi no Namae"
-      );
-    }
-  }
-
-  return Array.from(new Set(aliases));
+  return match ? match[0] : "";
 }
+
+// --------------------------------------------------
+// TMDB METADATA
+// --------------------------------------------------
 
 async function getTmdbInfo(tmdbId, mediaType) {
   const type = mediaType === "tv" ? "tv" : "movie";
@@ -263,7 +331,10 @@ async function getTmdbInfo(tmdbId, mediaType) {
 
   const info = await fetchJson(url, {});
 
-  if (!info) return null;
+  if (!info || info.success === false) {
+    console.log("[Animein] TMDB metadata unavailable");
+    return null;
+  }
 
   const title = info.title || info.name || "";
 
@@ -273,6 +344,7 @@ async function getTmdbInfo(tmdbId, mediaType) {
     info.original_name
   ].filter(Boolean);
 
+  // Alternative titles.
   const altUrl = "https://api.themoviedb.org/3/" +
     type + "/" +
     encodeURIComponent(String(tmdbId)) +
@@ -281,11 +353,17 @@ async function getTmdbInfo(tmdbId, mediaType) {
 
   const alt = await fetchJson(altUrl, {});
 
-  const altList = alt && (alt.titles || alt.results);
+  const altList = alt && (
+    alt.titles ||
+    alt.results
+  );
 
   if (Array.isArray(altList)) {
     for (const item of altList) {
-      const name = item && (item.title || item.name);
+      const name = item && (
+        item.title ||
+        item.name
+      );
 
       if (name && !titles.includes(name)) {
         titles.push(name);
@@ -293,34 +371,29 @@ async function getTmdbInfo(tmdbId, mediaType) {
     }
   }
 
-  const aliases = type === "movie"
-    ? getMovieAliases(titles)
-    : [];
-
-  for (const alias of aliases) {
-    if (!titles.includes(alias)) {
-      titles.push(alias);
-    }
-  }
-
   return {
     title: title,
     titles: titles,
     year: String(
-      info.release_date || info.first_air_date || ""
+      info.release_date ||
+      info.first_air_date ||
+      ""
     ).slice(0, 4),
     seasonCount: info.number_of_seasons || 1
   };
 }
 
-async function searchAnimein(titles) {
-  const candidates = Array.from(new Set([
-    ...titles,
-    ...getMovieAliases(titles)
-  ].filter(Boolean)));
+// --------------------------------------------------
+// UNIVERSAL ANIMEIN SEARCH
+// --------------------------------------------------
+
+async function searchAnimein(titles, year) {
+  const candidates = getMovieAliases(titles);
 
   let best = null;
   let bestScore = 0;
+
+  const seenIds = new Set();
 
   for (const title of candidates) {
     const result = await apiGet("3/2/explore/movie", {
@@ -337,31 +410,62 @@ async function searchAnimein(titles) {
     );
 
     for (const item of items) {
-      const name = item &&
-        (item.title || item.movie_title || item.name);
+      const name = item && (
+        item.title ||
+        item.movie_title ||
+        item.name
+      );
 
-      const id = item && (item.id || item.id_movie);
+      const id = item && (
+        item.id ||
+        item.id_movie
+      );
 
-      if (!name || !id) continue;
+      if (!name || id == null) continue;
 
-      const score = titleScore(name, candidates);
+      const idString = String(id);
+
+      // Avoid processing the same result repeatedly.
+      if (seenIds.has(idString)) continue;
+
+      seenIds.add(idString);
+
+      let score = titleScore(name, titles);
+
+      const itemYear = getReleaseYear(item);
+
+      if (year && itemYear) {
+        if (year === itemYear) {
+          score += 12;
+        } else {
+          score -= 12;
+        }
+      }
 
       if (score > bestScore) {
         bestScore = score;
 
         best = {
-          id: String(id),
+          id: idString,
           title: name,
-          base: result.base
+          base: result.base,
+          score: score
         };
       }
     }
 
-    if (bestScore >= 99) return best;
+    // Exact title match.
+    if (bestScore >= 100) {
+      return best;
+    }
   }
 
   return bestScore >= 55 ? best : null;
 }
+
+// --------------------------------------------------
+// SEASON AND EPISODE
+// --------------------------------------------------
 
 function getEpisodeNumber(item, index) {
   const raw = item && (
@@ -390,7 +494,9 @@ async function resolveSeasonId(animeId, requestedSeason) {
     "3/2/movie/detail/" + encodeURIComponent(String(animeId))
   );
 
-  if (!detailResult || !detailResult.json) return null;
+  if (!detailResult || !detailResult.json) {
+    return null;
+  }
 
   const data = detailResult.json.data;
 
@@ -405,14 +511,17 @@ async function resolveSeasonId(animeId, requestedSeason) {
   const wanted = getSeasonNumber(requestedSeason);
 
   const selected = seasons.find(function (item) {
-    const seasonNumber = getSeasonNumber(item.season);
-    return seasonNumber === wanted;
+    return getSeasonNumber(item.season) === wanted;
   });
 
   return selected && selected.id != null
     ? String(selected.id)
     : null;
 }
+
+// --------------------------------------------------
+// STREAM HELPERS
+// --------------------------------------------------
 
 function parseQuality(value) {
   const match = String(value || "").match(/(\d{3,4})/);
@@ -430,18 +539,39 @@ function isDirectLink(url, type) {
     value.includes("assets_xyz");
 }
 
+// --------------------------------------------------
+// MAIN STREAM FUNCTION
+// --------------------------------------------------
+
 async function getStreams(tmdbId, mediaType, season, episode) {
   try {
     const meta = await getTmdbInfo(tmdbId, mediaType);
 
-    if (!meta || !meta.titles.length) return [];
-
-    const anime = await searchAnimein(meta.titles);
-
-    if (!anime) {
-      console.log("[Animein] No matching title:", meta.title);
+    if (!meta || !meta.titles.length) {
+      console.log("[Animein] No TMDB metadata");
       return [];
     }
+
+    const anime = await searchAnimein(
+      meta.titles,
+      meta.year
+    );
+
+    if (!anime) {
+      console.log(
+        "[Animein] No matching title:",
+        meta.title
+      );
+
+      return [];
+    }
+
+    console.log(
+      "[Animein] Matched:",
+      anime.title,
+      "Score:",
+      anime.score
+    );
 
     const isTv = mediaType === "tv";
     const seasonNumber = getSeasonNumber(season);
@@ -455,11 +585,13 @@ async function getStreams(tmdbId, mediaType, season, episode) {
         "[Animein] Season not found:",
         seasonNumber
       );
+
       return [];
     }
 
     const epResult = await apiGet(
-      "3/2/movie/episode/" + encodeURIComponent(seasonId)
+      "3/2/movie/episode/" +
+      encodeURIComponent(seasonId)
     );
 
     if (!epResult) return [];
@@ -469,27 +601,36 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       ["episode", "episodes", "list", "items"]
     );
 
-    if (!episodes.length) return [];
+    if (!episodes.length) {
+      console.log("[Animein] No episodes found");
+      return [];
+    }
 
     const requestedEpisode = isTv
       ? Number(episode || 1)
       : null;
 
+    // Movie: use first available episode.
+    // TV: find requested episode.
     const target = isTv
       ? episodes.find(function (item, index) {
           return getEpisodeNumber(item, index) === requestedEpisode;
         })
       : episodes[0];
 
-    if (!target || target.id == null) return [];
+    if (!target || target.id == null) {
+      console.log("[Animein] Target episode not found");
+      return [];
+    }
 
     const streamResult = await apiGet(
       "3/2/episode/streamnew/" +
       encodeURIComponent(String(target.id))
     );
 
-    const streamData = streamResult &&
-      streamResult.json &&
+    if (!streamResult) return [];
+
+    const streamData = streamResult.json &&
       streamResult.json.data;
 
     const servers = streamData &&
@@ -501,9 +642,15 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     const seen = new Set();
 
     for (const server of servers) {
-      const rawLink = server && (server.link || server.url);
+      const rawLink = server && (
+        server.link ||
+        server.url
+      );
 
-      const link = fixUrl(rawLink, streamResult.base);
+      const link = fixUrl(
+        rawLink,
+        streamResult.base
+      );
 
       if (!link || seen.has(link)) continue;
 
@@ -533,7 +680,13 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       });
     }
 
+    console.log(
+      "[Animein] Streams found:",
+      output.length
+    );
+
     return output;
+
   } catch (error) {
     console.error(
       "[Animein] getStreams error:",
