@@ -14,7 +14,7 @@ Installation
 
 Add Sora to Nuvio using the plugin manifest URL:
 
-"https://raw.githubusercontent.com/N4pxyz/sora/main/manifest.json"
+"https://raw.githubusercontent.com/N4pxyz/sora/refs/heads/main/manifest.json"
 
 Developer
 
