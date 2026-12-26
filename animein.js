@@ -1,16 +1,17 @@
+
 /*
  * Animein Provider for Nuvio
- * Version 1.1.0
+ * Version 1.1.1
  *
  * Fixes:
- * - Support movie.synonyms
- * - Detail metadata fallback for title matching
- * - Your Name / Kimi no Nawa alias support
+ * - Correct aired_start year validation
+ * - Support Animein SERIES type
+ * - Read synonyms from detail metadata
+ * - Better duplicate candidate handling
+ * - Preserve strict title matching
  *
  * Features:
- * - Strict title matching
  * - Movie / TV separation
- * - Release year validation
  * - TV season and episode support
  * - Direct MP4 / M3U8 / GoogleVideo links
  * - Automatic quality sorting
@@ -86,11 +87,7 @@ async function fetchJson(url, headers) {
     return await response.json();
 
   } catch (error) {
-    console.error(
-      "[Animein] Request failed:",
-      error && error.message ? error.message : error
-    );
-
+    console.error("[Animein] Request failed:", error);
     return null;
   }
 }
@@ -268,7 +265,6 @@ function getCandidateTitles(item) {
     item.title_jp
   ];
 
-  // Animein synonyms.
   const synonyms = item.synonyms;
 
   if (typeof synonyms === "string") {
@@ -280,10 +276,7 @@ function getCandidateTitles(item) {
         output.push(synonym);
 
       } else if (synonym && typeof synonym === "object") {
-        output.push(
-          synonym.title,
-          synonym.name
-        );
+        output.push(synonym.title, synonym.name);
       }
     }
   }
@@ -341,18 +334,33 @@ function isWrongMediaType(item, mediaType) {
 // RELEASE YEAR
 // ========================================
 
+function extractYear(value) {
+  const match = String(value || "").match(/\b(19|20)\d{2}\b/);
+  return match ? match[0] : "";
+}
+
 function getReleaseYear(item) {
-  const value = item && (
-    item.year ||
-    item.release_year ||
+  if (!item) return "";
+
+  /*
+   * Animein sometimes has an incorrect year field.
+   * aired_start is preferred because it represents
+   * the actual airing date.
+   */
+
+  const airedYear = extractYear(item.aired_start);
+
+  if (airedYear) return airedYear;
+
+  const releaseYear = extractYear(
     item.release_date ||
     item.first_air_date ||
-    item.date
+    item.release_year
   );
 
-  const match = String(value || "").match(/\b(19|20)\d{2}\b/);
+  if (releaseYear) return releaseYear;
 
-  return match ? match[0] : "";
+  return extractYear(item.year);
 }
 
 // ========================================
@@ -490,8 +498,8 @@ async function searchAnimein(titles, year, mediaType) {
   let best = null;
   let bestScore = 0;
 
-  const checkedIds = new Set();
   const detailCache = new Map();
+  const checkedIds = new Set();
 
   for (const query of queries) {
     const result = await apiGet("3/2/explore/movie", {
@@ -517,40 +525,31 @@ async function searchAnimein(titles, year, mediaType) {
 
       const idString = String(id);
 
-      // Avoid checking the same anime repeatedly.
-      if (checkedIds.has(idString)) continue;
-
-      checkedIds.add(idString);
-
       let candidate = item;
-
       let candidateTitles = getCandidateTitles(candidate);
 
       let score = 0;
 
-      // First, check the search result itself.
       for (const name of candidateTitles) {
         score = Math.max(
           score,
-          titleScore(
-            name,
-            titles,
-            mediaType,
-            year,
-            candidate
-          )
+          titleScore(name, titles, mediaType, year, candidate)
         );
       }
 
-      // If no match, fetch full metadata.
-      // This is where Animein stores movie.synonyms.
-      if (score !== 100) {
-        let detail = detailCache.get(idString);
+      /*
+       * Always enrich an unmatched candidate with
+       * full detail metadata. Do not reject it merely
+       * because search results are incomplete.
+       */
 
-        if (detail === undefined) {
-          detail = await getAnimeDetail(idString);
-          detailCache.set(idString, detail);
-        }
+      if (score !== 100 && !detailCache.has(idString)) {
+        const detail = await getAnimeDetail(idString);
+        detailCache.set(idString, detail || null);
+      }
+
+      if (score !== 100) {
+        const detail = detailCache.get(idString);
 
         if (detail && detail.movie) {
           candidate = Object.assign(
@@ -566,13 +565,7 @@ async function searchAnimein(titles, year, mediaType) {
           for (const name of candidateTitles) {
             score = Math.max(
               score,
-              titleScore(
-                name,
-                titles,
-                mediaType,
-                year,
-                candidate
-              )
+              titleScore(name, titles, mediaType, year, candidate)
             );
           }
         }
@@ -583,11 +576,16 @@ async function searchAnimein(titles, year, mediaType) {
 
         best = {
           id: idString,
-          title: candidateTitles[0] || item.title || item.name,
+          title: candidate.title ||
+            candidateTitles[0] ||
+            item.title ||
+            item.name,
           base: result.base,
           score: score
         };
       }
+
+      checkedIds.add(idString);
     }
   }
 
@@ -727,11 +725,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       : anime.id;
 
     if (!seasonId) {
-      console.log(
-        "[Animein] Season not found:",
-        seasonNumber
-      );
-
+      console.log("[Animein] Season not found:", seasonNumber);
       return [];
     }
 
@@ -794,10 +788,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
         server.url
       );
 
-      const link = fixUrl(
-        rawLink,
-        streamResult.base
-      );
+      const link = fixUrl(rawLink, streamResult.base);
 
       if (!link || seen.has(link)) continue;
 
@@ -833,26 +824,17 @@ async function getStreams(tmdbId, mediaType, season, episode) {
         getQualityNumber(a.quality);
     });
 
-    console.log(
-      "[Animein] Streams found:",
-      output.length
-    );
+    console.log("[Animein] Streams found:", output.length);
 
     console.log(
       "[Animein] Quality order:",
-      output.map(function(item) {
-        return item.quality;
-      }).join(", ")
+      output.map(item => item.quality).join(", ")
     );
 
     return output;
 
   } catch (error) {
-    console.error(
-      "[Animein] getStreams error:",
-      error && error.message ? error.message : error
-    );
-
+    console.error("[Animein] getStreams error:", error);
     return [];
   }
 }
