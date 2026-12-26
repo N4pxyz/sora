@@ -1,10 +1,11 @@
 
 /*
  * NanimeID Provider for Nuvio
- * Version 1.1.0
+ * Version 1.1.1
  *
- * Features:
- * - Strict title matching
+ * Fix:
+ * - Support tags_anime as title aliases
+ * - Strict title matching retained
  * - Movie / TV / OVA / Special separation
  * - Release year validation
  * - Season and episode matching
@@ -14,7 +15,7 @@
 
 const BASE_URL = "https://mainappsv1.nanimeid.xyz/2.1.0";
 
-// Masukkan TMDB API Key BARU milikmu.
+// Gunakan TMDB API Key BARU setelah merotasi key lama.
 const TMDB_API_KEY = "0e00e678e04e76d69b2fc7783a5f8d8a";
 
 const API_HEADERS = {
@@ -94,18 +95,13 @@ async function getTmdbInfo(tmdbId, mediaType, season) {
   ];
 
   for (const item of altTitles) {
-    const name = item && (
-      item.title ||
-      item.name
-    );
+    const name = item && (item.title || item.name);
 
     if (name) titles.push(name);
   }
 
   if (seasonData?.name) {
-    titles.push(
-      `${main.name || main.title} ${seasonData.name}`
-    );
+    titles.push(`${main.name || main.title} ${seasonData.name}`);
   }
 
   return {
@@ -135,7 +131,6 @@ function normalizeTitle(value) {
     .trim();
 }
 
-// Remove season indicators only for base-title comparison.
 function normalizeBaseTitle(value) {
   return normalizeTitle(value)
     .replace(/\bseason\s+\d+\b/g, " ")
@@ -147,8 +142,37 @@ function normalizeBaseTitle(value) {
 }
 
 // ========================================
-// CANDIDATE TITLES
+// CANDIDATE TITLE EXTRACTION
 // ========================================
+
+function addAliasValues(output, value) {
+  if (!value) return;
+
+  if (typeof value === "string") {
+    // Support comma / pipe separated aliases.
+    output.push(
+      ...value.split(/[,|]/)
+    );
+    return;
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      addAliasValues(output, item);
+    }
+    return;
+  }
+
+  if (typeof value === "object") {
+    addAliasValues(output, [
+      value.alias,
+      value.title,
+      value.nama_anime,
+      value.name,
+      value.tag
+    ]);
+  }
+}
 
 function getCandidateTitles(item) {
   const output = [
@@ -157,24 +181,17 @@ function getCandidateTitles(item) {
     item.title_jp
   ];
 
-  if (Array.isArray(item.aliases)) {
-    for (const alias of item.aliases) {
-      if (typeof alias === "string") {
-        output.push(alias);
-      } else if (alias && typeof alias === "object") {
-        output.push(
-          alias.alias,
-          alias.title,
-          alias.nama_anime
-        );
-      }
-    }
-  }
+  // Original aliases.
+  addAliasValues(output, item.aliases);
+
+  // FIX: NanimeID stores alternative titles here.
+  addAliasValues(output, item.tags_anime);
 
   return [...new Set(
-    output.filter(value =>
-      typeof value === "string" && value.trim()
-    )
+    output
+      .filter(value => typeof value === "string")
+      .map(value => value.trim())
+      .filter(Boolean)
   )];
 }
 
@@ -185,6 +202,8 @@ function getCandidateTitles(item) {
 function getReleaseYear(item) {
   const values = [
     item.tahun,
+    item.tahun_anime,
+    item.tahun_rilis,
     item.year,
     item.release_year,
     item.release_date,
@@ -225,11 +244,9 @@ function isWrongMediaType(item, mediaType) {
 
   if (!type) return false;
 
-  const isMovie = /\b(movie|film)\b/i.test(type);
-
   const isSpecial = /\b(ova|oad|special|episode)\b/i.test(type);
-
   const isSeries = /\b(tv|series|tv series)\b/i.test(type);
+  const isMovie = /\b(movie|film)\b/i.test(type);
 
   if (mediaType === "movie") {
     return isSpecial || isSeries;
@@ -292,13 +309,11 @@ function titleScore(candidate, titles, mediaType, year, item) {
 
   if (!candidateTitle || !candidateBase) return 0;
 
-  // Reject incompatible release types.
   if (isWrongMediaType(item, mediaType)) {
     return 0;
   }
 
-  // Compare only against real TMDB titles.
-  const exactMatch = titles.some(function (title) {
+  const exactMatch = titles.some(function(title) {
     const normalized = normalizeTitle(title);
     const base = normalizeBaseTitle(title);
 
@@ -310,20 +325,16 @@ function titleScore(candidate, titles, mediaType, year, item) {
 
   if (!exactMatch) return 0;
 
-  // Validate release year when available.
   const itemYear = getReleaseYear(item);
 
   if (year && itemYear && year !== itemYear) {
     return 0;
   }
 
-  // Movie must not be an explicitly labeled TV/OVA/Special.
   if (mediaType === "movie") {
     const type = getItemMediaType(item);
 
-    if (
-      /\b(tv|series|ova|oad|special|episode)\b/i.test(type)
-    ) {
+    if (/\b(tv|series|ova|oad|special|episode)\b/i.test(type)) {
       return 0;
     }
   }
@@ -366,10 +377,7 @@ async function searchNanimeID(meta, mediaType, season) {
         }
       }
     } catch (error) {
-      console.log(
-        "[NanimeID] Search failed:",
-        error.message
-      );
+      console.log("[NanimeID] Search failed:", error.message);
     }
   }
 
@@ -396,7 +404,6 @@ async function searchNanimeID(meta, mediaType, season) {
       );
     }
 
-    // Validate requested season.
     if (mediaType !== "movie") {
       const requestedSeason = Number(season || 1);
       const candidateSeason = getCandidateSeason(item);
@@ -422,7 +429,6 @@ async function searchNanimeID(meta, mediaType, season) {
     }
   }
 
-  // Only accept validated matches.
   if (!bestItem || bestScore !== 100) {
     console.log("[NanimeID] No exact title match");
     return null;
@@ -483,7 +489,7 @@ function selectEpisode(detail, mediaType, episodeNumber) {
 
   const target = Number(episodeNumber || 1);
 
-  return episodes.find(function (item, index) {
+  return episodes.find(function(item, index) {
     return getEpisodeNumber(item, index) === target;
   }) || null;
 }
@@ -502,16 +508,9 @@ function qualityRank(value) {
 // MAIN STREAM FUNCTION
 // ========================================
 
-async function getStreams(
-  tmdbId,
-  mediaType,
-  season,
-  episode
-) {
+async function getStreams(tmdbId, mediaType, season, episode) {
   try {
-    const type = mediaType === "movie"
-      ? "movie"
-      : "tv";
+    const type = mediaType === "movie" ? "movie" : "tv";
 
     if (
       !TMDB_API_KEY ||
@@ -592,9 +591,8 @@ async function getStreams(
     }
 
     // 6. Highest resolution first.
-    streams.sort(function (a, b) {
-      return qualityRank(b.quality) -
-        qualityRank(a.quality);
+    streams.sort(function(a, b) {
+      return qualityRank(b.quality) - qualityRank(a.quality);
     });
 
     console.log(
