@@ -1,30 +1,31 @@
 🌸 Sora
 
-Anime streaming plugin for Nuvio.
+Plugin streaming anime untuk Nuvio.
 
-Features
+Fitur
 
-- Animein provider
-- NanimeID provider
-- Indonesian anime sources
-- Multiple video qualities
-- Movie & TV series support
+- Sumber Animein
+- Sumber NanimeID
+- Subtitle dan sumber anime Indonesia
+- Berbagai pilihan kualitas video
+- Mendukung Movie dan Series
+- Animein diprioritaskan jika kualitas video sama
 
-Installation
+Instalasi
 
-Add Sora to Nuvio using the plugin manifest URL:
+Tambahkan URL manifest berikut ke Nuvio:
 
-"https://raw.githubusercontent.com/N4pxyz/sora/refs/heads/main/manifest.json"
+https://raw.githubusercontent.com/N4pxyz/sora/refs/heads/main/manifest.json
 
-Developer
+Pengembang
 
 N4pxyz
 
 "GitHub" (https://github.com/N4pxyz)
 
-Disclaimer
+Catatan
 
-Sora is an independent community project and is not affiliated with Nuvio, Animein, or NanimeID.
+Sora adalah proyek komunitas independen dan tidak berafiliasi dengan Nuvio, Animein, maupun NanimeID.
 
 ---
 
