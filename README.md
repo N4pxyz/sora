@@ -21,7 +21,11 @@ Pengembang
 
 N4pxyz
 
-"GitHub" (https://github.com/N4pxyz)
+### Pengembang
+
+N4pxyz
+
+[GitHub](https://github.com/N4pxyz)
 
 Catatan
 
