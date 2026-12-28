@@ -8,7 +8,7 @@
 - Subtitle dan sumber anime Indonesia
 - Berbagai pilihan kualitas video
 - Mendukung Movie dan Series
-- Animein diprioritaskan jika kualitas video sama
+
 
 ### Instalasi
 
