@@ -14,7 +14,7 @@
 
 Tambahkan URL manifest berikut ke Nuvio:
 
-https://raw.githubusercontent.com/N4pxyz/sora/refs/heads/main/manifest.json
+`https://raw.githubusercontent.com/N4pxyz/sora/refs/heads/main/manifest.json`
 
 ### Pengembang
 
