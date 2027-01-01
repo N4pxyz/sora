@@ -1,4 +1,4 @@
-const TMDB_API_KEY = "YOUR_NEW_TMDB_API_KEY";
+const TMDB_API_KEY = "0e00e678e04e76d69b2fc7783a5f8d8a";
 
 const GATE_URL = "https://gate.nextanimelist.com";
 
