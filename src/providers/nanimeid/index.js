@@ -562,7 +562,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
     // 6. Highest resolution first.
     streams.sort(function(a, b) {
-  return qualityRank(b.name) -     qualityRank(a.name);
+    return qualityRank(b.name) -       qualityRank(a.name);
 });
 
     console.log(
