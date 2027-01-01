@@ -1,28 +1,29 @@
 
 {
   "name": "Sora",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "Sora MBG 😻😸",
-  "author": "N4pxyz",    
+  "author": "N4pxyz",
   "scrapers": [
-  {
-    "id": "animein",
-    "name": "Animein",
-    "description": "Anime streaming dari Animein dengan subtitle Indonesia.",
-    "version": "1.0.0",
-    "filename": "providers/animein.js",
-    "logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/animein.jpg",
-    "supportedTypes": ["movie", "tv"],
-    "enabled": true
-  },
-  {
-    "id": "nanimeid",
-    "name": "NanimeID",
-    "description": "Anime streaming dari NanimeID dengan berbagai pilihan kualitas.",
-    "version": "1.0.0",
-    "filename": "providers/nanimeid.js",
-    "logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/nanimeid.jpg",
-    "supportedTypes": ["movie", "tv"],
-    "enabled": true
-  }
-]
+    {
+      "id": "animein",
+      "name": "Animein",
+      "description": "Anime streaming dari Animein.",
+      "version": "1.0.0",
+      "filename": "providers/animein.js",
+      "logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/animein.jpg",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true
+    },
+    {
+      "id": "nanimeid",
+      "name": "NanimeID",
+      "description": "Anime streaming dari NanimeID.",
+      "version": "1.0.0",
+      "filename": "providers/nanimeid.js",
+      "logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/nanimeid.jpg",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true
+    }
+  ]
+}
