@@ -778,18 +778,23 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
       const quality = parseQuality(server.quality);
 
-      const episodeLabel = isTv
-        ? " S" +
-          String(seasonNumber).padStart(2, "0") +
-          "E" +
-          String(requestedEpisode).padStart(2, "0")
-        : "";
+const episodeLabel = isTv
+  ? " - S" +
+    String(seasonNumber).padStart(2, "0") +
+    "E" +
+    String(requestedEpisode).padStart(2, "0")
+  : "";
 
-      output.sort(function(a, b) {
-  return getQualityNumber(b.name) -
-    getQualityNumber(a.name);
+output.push({
+  name: quality,
+  title: meta.title + episodeLabel,
+  url: link,
+  headers: Object.assign({}, PLAYBACK_HEADERS, {
+    "Referer": (
+      streamResult.base || DEFAULT_API_BASE
+    ).replace(/\/+$/, "") + "/"
+  })
 });
-    }
 
     // 7. Sort quality high to low.
 output.sort(function(a, b) {
