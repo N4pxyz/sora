@@ -549,11 +549,11 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       const quality = item.nama_quality || "Unknown";
 
       const title = type === "movie"
-        ? `${meta.title} • ${quality}`
-        : `${meta.title} • S${String(season || 1).padStart(2, "0")}E${String(episode || 1).padStart(2, "0")} • ${quality}`;
+  ? meta.title
+  : `${meta.title} • S${Number(season || 1)} E${Number(episode || 1)}`;
 
-      streams.push({
-        name: "NanimeID",
+        streams.push({
+        name: quality,
         title,
         url,
         quality,
