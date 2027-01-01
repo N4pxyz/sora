@@ -553,18 +553,17 @@ async function getStreams(tmdbId, mediaType, season, episode) {
   : `${meta.title} • S${Number(season || 1)} E${Number(episode || 1)}`;
 
         streams.push({
-        name: quality,
-        title,
-        url,
-        quality,
-        headers: Object.assign({}, STREAM_HEADERS)
-      });
-    }
+  name: quality,
+  title,
+  url,
+  headers: Object.assign({}, STREAM_HEADERS)
+});
+}
 
     // 6. Highest resolution first.
     streams.sort(function(a, b) {
-      return qualityRank(b.quality) - qualityRank(a.quality);
-    });
+  return qualityRank(b.name) -     qualityRank(a.name);
+});
 
     console.log(
       "[NanimeID] Streams found:",
