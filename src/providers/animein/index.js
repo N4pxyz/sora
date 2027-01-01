@@ -759,37 +759,34 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       const quality = parseQuality(server.quality);
 
       const episodeLabel = isTv
-        ? " S" +
-          String(seasonNumber).padStart(2, "0") +
-          "E" +
-          String(requestedEpisode).padStart(2, "0")
-        : "";
+  ? " - S" +
+    String(seasonNumber).padStart(2, "0") +
+    "E" +
+    String(requestedEpisode).padStart(2, "0")
+  : "";
 
-      output.push({
-        name: quality,
-        title: meta.title + episodeLabel,
-        url: link,
-        quality: quality,
-        headers: Object.assign({}, PLAYBACK_HEADERS, {
-          "Referer": (
-            streamResult.base || DEFAULT_API_BASE
-          ).replace(/\/+$/, "") + "/"
-        })
-      });
-    }
+output.push({
+  name: quality,
+  title: meta.title + episodeLabel,
+  url: link,
+  headers: Object.assign({}, PLAYBACK_HEADERS, {
+    "Referer": (
+      streamResult.base || DEFAULT_API_BASE
+    ).replace(/\/+$/, "") + "/"
+  })
+});
+}
 
     // 7. Sort quality high to low.
     output.sort(function(a, b) {
-      return getQualityNumber(b.quality) -
-        getQualityNumber(a.quality);
-    });
+  return getQualityNumber(b.name) -
+    getQualityNumber(a.name);
+});
 
-    console.log("[Animein] Streams found:", output.length);
-
-    console.log(
-      "[Animein] Quality order:",
-      output.map(item => item.quality).join(", ")
-    );
+console.log(
+  "[Animein] Quality order:",
+  output.map(item => item.name).join(", ")
+);
 
     return output;
 
