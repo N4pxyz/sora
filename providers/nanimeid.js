@@ -1,6 +1,6 @@
 const BASE_URL = "https://mainappsv1.nanimeid.xyz/2.1.0";
 
-const TMDB_API_KEY = "YOUR_NEW_TMDB_API_KEY";
+const TMDB_API_KEY = "0e00e678e04e76d69b2fc7783a5f8d8a";
 
 const API_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/121.0.0.0 Mobile Safari/537.36",
