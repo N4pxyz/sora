@@ -795,6 +795,7 @@ output.push({
     ).replace(/\/+$/, "") + "/"
   })
 });
+}
 
     // 7. Sort quality high to low.
 output.sort(function(a, b) {
