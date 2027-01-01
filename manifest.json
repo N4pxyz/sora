@@ -1,15 +1,22 @@
 
 {
+  "name": "Sora",
+  "description": "Sora Anime Providers",
+  "version": "1.1.1",
   "providers": [
     {
       "id": "animein",
       "name": "Animein",
-      "file": "providers/animein.js"
+      "filename": "providers/animein.js",
+      "enabled": true,
+      "supportedTypes": ["movie", "tv"]
     },
     {
       "id": "nanimeid",
       "name": "NanimeID",
-      "file": "providers/nanimeid.js"
+      "filename": "providers/nanimeid.js",
+      "enabled": true,
+      "supportedTypes": ["movie", "tv"]
     }
   ]
 }
