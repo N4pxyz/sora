@@ -1,8 +1,8 @@
 
 {
   "name": "Sora",
-  "version": "1.1.2",
-  "description": "Sora Anime Providers",
+  "version": "1.1.3",
+  "description": "Sora MBG 😻😸",
   "author": "N4pxyz",
   "scrapers": [
     {
@@ -10,6 +10,7 @@
       "name": "Animein",
       "version": "1.0.0",
       "filename": "providers/animein.js",
+      "logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/animein.jpg",
       "supportedTypes": ["movie", "tv"],
       "enabled": true
     },
@@ -18,6 +19,7 @@
       "name": "NanimeID",
       "version": "1.0.0",
       "filename": "providers/nanimeid.js",
+      "logo": "https://raw.githubusercontent.com/N4pxyz/Gambar/main/nanimeid.jpg",
       "supportedTypes": ["movie", "tv"],
       "enabled": true
     }
