@@ -1,22 +1,25 @@
 
 {
   "name": "Sora",
+  "version": "1.1.2",
   "description": "Sora Anime Providers",
-  "version": "1.1.1",
-  "providers": [
+  "author": "N4pxyz",
+  "scrapers": [
     {
       "id": "animein",
       "name": "Animein",
+      "version": "1.0.0",
       "filename": "providers/animein.js",
-      "enabled": true,
-      "supportedTypes": ["movie", "tv"]
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true
     },
     {
       "id": "nanimeid",
       "name": "NanimeID",
+      "version": "1.0.0",
       "filename": "providers/nanimeid.js",
-      "enabled": true,
-      "supportedTypes": ["movie", "tv"]
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true
     }
   ]
 }
